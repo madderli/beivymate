@@ -183,7 +183,7 @@ test("recovery retains API contract and clears password fields", async ({
   });
 });
 
-test("mobile login and role selection fit the viewport", async ({
+test("mobile login opens the workspace list and fits the viewport", async ({
   page,
 }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
@@ -216,14 +216,14 @@ test("mobile login and role selection fit the viewport", async ({
   await page.getByLabel("用户名", { exact: true }).fill("user@example.com");
   await page.getByLabel("密码", { exact: true }).fill("Account-Password-123!");
   await page.getByRole("button", { name: "登录", exact: true }).click();
-  await expect(page.getByRole("button", { name: "进入 Agent" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "我的工作空间" })).toBeVisible();
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
   await page.screenshot({
-    path: info.outputPath("role-mobile.png"),
+    path: info.outputPath("signed-in-mobile.png"),
     fullPage: true,
   });
 });

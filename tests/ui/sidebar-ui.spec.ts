@@ -23,7 +23,6 @@ async function openApp(page: Page, many = false) {
     });
   });
   await page.goto("/#home");
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   if ((page.viewportSize()?.width || 1440) <= 600)
     await page.getByRole("button", { name: "打开导航" }).click();
   await page.getByRole("button", { name: "我的任务", exact: true }).click();
@@ -126,13 +125,7 @@ test("mobile drawer matches the attachment, closes with Escape, and restores foc
     true,
   );
   await page.screenshot({ path: info.outputPath("sidebar-mobile.png") });
-  await sidebar.getByRole("button", { name: "当前角色：测试工程师" }).click();
-  await expect(
-    sidebar.getByRole("button", { name: "产品经理 · 后续开放" }),
-  ).toBeDisabled();
-  await page.keyboard.press("Escape");
-  await expect(sidebar.locator(".ps-role-menu")).toHaveCount(0);
-  await expect(sidebar).toBeVisible();
+  await expect(sidebar.locator(".ps-role-pill")).toHaveText("测试工程师");
   await page.keyboard.press("Escape");
   await expect(sidebar).toBeHidden();
   await expect(menu).toBeFocused();
@@ -154,7 +147,7 @@ test("many workspaces scroll while footer stays visible on a small phone", async
   );
   expect(
     await sidebar
-      .locator(".ps-scroll")
+      .locator(".ps-workbench")
       .evaluate((el) => el.scrollHeight > el.clientHeight),
   ).toBe(true);
   const footer = await sidebar.locator(".ps-account-bar").boundingBox();
@@ -266,6 +259,7 @@ test("entering the app opens the configured default workspace", async ({
 }) => {
   const board = boardFixture();
   board.defaultWorkspace = "CIS";
+  board.tasks = [];
   await page.route("**/api/v1/**", (r) =>
     r.fulfill({
       json: new URL(r.request().url()).pathname.endsWith("/session")
@@ -275,8 +269,7 @@ test("entering the app opens the configured default workspace", async ({
           : [],
     }),
   );
-  await page.goto("/#home");
-  await page.getByRole("button", { name: "进入 Agent" }).click();
+  await page.goto("/");
   await expect(page).toHaveURL(/#workspace\/CIS$/);
   await expect(page.locator(".ad-header")).toContainText(
     board.workspaces[1].name,

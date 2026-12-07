@@ -5,7 +5,6 @@ import json
 import os
 from pathlib import Path
 import sqlite3
-import stat
 import subprocess
 import sys
 from threading import Lock
@@ -15,6 +14,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from beivymate.identity.service import IdentityError
+from beivymate.foundation.path_access import check_path
 
 
 class SourcePath(BaseModel):
@@ -39,6 +39,7 @@ class SourceDraft(SourcePath):
 
 
 class KnowledgeSubgroup(BaseModel):
+    id: str | None = Field(default=None, pattern=r'^[0-9a-f]{32}$')
     model_config = ConfigDict(extra='forbid', str_strip_whitespace=True)
     name: str = Field(min_length=1, max_length=80)
     paths: list[SourcePath] = Field(default_factory=list, max_length=100)
@@ -144,6 +145,7 @@ def knowledge_source_router(root, portal, require):
             yield connection
 
     with db() as connection:
+        connection.execute('BEGIN IMMEDIATE')
         connection.execute("""CREATE TABLE IF NOT EXISTS source (
             id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL,
             kind TEXT NOT NULL, storage TEXT NOT NULL, path TEXT NOT NULL,
@@ -155,6 +157,37 @@ def knowledge_source_router(root, portal, require):
         for name, default in (('additional', '[]'), ('groups', '[]'), ('checked', '{}')):
             if name not in columns:
                 connection.execute(f"ALTER TABLE source ADD COLUMN {name} TEXT NOT NULL DEFAULT '{default}'")
+
+        for row in connection.execute("SELECT id, groups FROM source WHERE groups <> '[]'").fetchall():
+            groups = json.loads(row['groups'])
+            if any(not node.get('id') for group in groups for node in [group, *group['children']]):
+                for group in groups:
+                    for node in [group, *group['children']]:
+                        if not node.get('id'):
+                            node['id'] = uuid4().hex
+                connection.execute('UPDATE source SET groups=? WHERE id=?',
+                                   (json.dumps(groups, ensure_ascii=False), row['id']))
+
+    def identify_groups(groups, previous):
+        previous_ids = {node['id'] for group in previous for node in [group, *group['children']]}
+        claimed = set()
+
+        def assign(node, same_name):
+            identity = node['id'] or (same_name and same_name['id'])
+            if identity and (identity not in previous_ids or identity in claimed):
+                raise IdentityError('分组已变更，请刷新知识库后重试', 409)
+            node['id'] = identity or uuid4().hex
+            claimed.add(node['id'])
+
+        for group in groups:
+            same = next((item for item in previous if
+                         (item['id'] == group['id'] if group['id'] else item['name'] == group['name'])), None)
+            assign(group, same)
+            for child in group['children']:
+                same_child = next((item for item in (same['children'] if same else [])
+                                   if item['name'] == child['name']), None)
+                assign(child, same_child)
+        return json.dumps(groups, ensure_ascii=False)
 
     def owner(request):
         return require(request, 'configuration.manage')['user']['id']
@@ -183,8 +216,9 @@ def knowledge_source_router(root, portal, require):
         accessible = False if failures else True if complete else None
         message = (f'{len(failures)} 条路径不可访问' if failures else
                    '全部路径可读取' if complete else '有路径待验证')
+        latest = max((result.get('checkedAt', '') for result in results), default='')
         return {'revision': row['revision'], 'accessible': accessible, 'message': message,
-                'failures': failures, 'results': results}
+                'failures': failures, 'results': results, 'checkedAt': latest or None}
 
     def public(row):
         return {**{key: row[key] for key in row.keys() if key not in ('owner', 'checked')},
@@ -205,7 +239,40 @@ def knowledge_source_router(root, portal, require):
         owner(request)
         return {'path': pick_local_path(draft.kind)}
 
-    def save(actor, draft, identity=None):
+    def guard_group_removal(portal_db, actor, identity, old_groups, new_groups, confirmed):
+        retained = {node['id'] for group in new_groups for node in [group, *group['children']]}
+        parent_by_child = {child['id']: group['id'] for group in new_groups for child in group['children']}
+        removed = {}
+        narrowed = set()
+        for group in old_groups:
+            if group['id'] not in retained:
+                removed[group['id']] = group['name']
+            for child in group['children']:
+                if child['id'] not in retained:
+                    removed[child['id']] = f"{group['name']} / {child['name']}"
+                if parent_by_child.get(child['id']) != group['id']:
+                    narrowed.add(group['id'])
+        if not removed and not narrowed:
+            return
+        if removed:
+            narrowed.add(identity)
+        direct, indirect = [], []
+        for row in portal_db.execute(
+            "SELECT * FROM entity WHERE owner=? AND kind='workspace' AND deleted=0", (actor,)
+        ):
+            workspace, _ = portal._read(row)
+            refs = set(workspace.knowledgeSourceIds)
+            lost = [name for key, name in removed.items() if key in refs]
+            if lost:
+                direct.append(f"{workspace.name}（{'、'.join(lost)}）")
+            elif refs.intersection(narrowed):
+                indirect.append(workspace.name)
+        if direct:
+            raise IdentityError('请先在以下工作空间解除分组引用：' + '、'.join(direct), 409)
+        if indirect and not confirmed:
+            raise IdentityError('移除分组会缩小以下工作空间的可选知识范围：' + '、'.join(indirect), 412)
+
+    def save(actor, draft, identity=None, confirm_removal=False):
         now = datetime.now(timezone.utc).isoformat()
         groups = draft.groups if isinstance(draft, GroupedSourceDraft) else []
         entries = ([entry for group in groups for node in [group, *group.children] for entry in node.paths]
@@ -216,10 +283,21 @@ def knowledge_source_router(root, portal, require):
             raise IdentityError('同一知识库不能重复添加路径', 409)
         first, *additional = entries
         values = (draft.name, first.kind, first.storage, first.path, now,
-                  json.dumps([entry.model_dump() for entry in additional], ensure_ascii=False),
-                  json.dumps([group.model_dump() for group in groups], ensure_ascii=False))
-        try:
+                  json.dumps([entry.model_dump() for entry in additional], ensure_ascii=False))
+        group_data = [group.model_dump() for group in groups]
+        old_paths = {}
+        if identity is not None:
             with db() as connection:
+                old = find(connection, actor, identity)
+                if old['revision'] != draft.revision:
+                    raise IdentityError('来源已修改，请刷新后重试', 409)
+                old_paths = {entry['path']: (entry['kind'], entry['storage']) for entry in path_entries(old)}
+        discovered = {
+            entry.path: check_path(entry.path, entry.kind) for entry in entries
+            if old_paths.get(entry.path) != (entry.kind, entry.storage)
+        }
+        try:
+            with portal.db() as portal_db, db() as connection:
                 connection.execute('BEGIN IMMEDIATE')
                 for row in connection.execute('SELECT * FROM source WHERE owner=?', (actor,)):
                     if row['id'] != identity and any(
@@ -229,12 +307,16 @@ def knowledge_source_router(root, portal, require):
                 if identity is None:
                     identity = uuid4().hex
                     connection.execute(
-                        'INSERT INTO source (id,owner,name,kind,storage,path,updated,additional,groups,revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1)',
-                        (identity, actor, *values),
+                        'INSERT INTO source (id,owner,name,kind,storage,path,updated,additional,groups,checked,revision) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)',
+                        (identity, actor, *values, identify_groups(group_data, []), json.dumps(discovered, ensure_ascii=False)),
                     )
                 else:
                     old = find(connection, actor, identity)
-                    old_paths = {entry['path']: (entry['kind'], entry['storage']) for entry in path_entries(old)}
+                    if old['revision'] != draft.revision:
+                        raise IdentityError('来源已修改，请刷新后重试', 409)
+                    old_groups = json.loads(old['groups'])
+                    encoded_groups = identify_groups(group_data, old_groups)
+                    guard_group_removal(portal_db, actor, identity, old_groups, group_data, confirm_removal)
                     checked = json.loads(old['checked'])
                     retained = {
                         entry.path: checked[entry.path] for entry in entries
@@ -243,7 +325,8 @@ def knowledge_source_router(root, portal, require):
                     result = connection.execute(
                         """UPDATE source SET name=?,kind=?,storage=?,path=?,updated=?,additional=?,groups=?,checked=?,
                         revision=revision+1 WHERE owner=? AND id=? AND revision=?""",
-                        (*values, json.dumps(retained, ensure_ascii=False), actor, identity, draft.revision),
+                        (*values, encoded_groups,
+                         json.dumps({**retained, **discovered}, ensure_ascii=False), actor, identity, draft.revision),
                     )
                     if not result.rowcount:
                         raise IdentityError('来源已修改，请刷新后重试', 409)
@@ -256,55 +339,26 @@ def knowledge_source_router(root, portal, require):
         return save(owner(request), draft)
 
     @router.put('/{identity}')
-    def update(identity: str, request: Request, draft: SourceDraft | GroupedSourceDraft):
-        return save(owner(request), draft, identity)
+    def update(identity: str, request: Request, draft: SourceDraft | GroupedSourceDraft, confirm_removal: bool = False):
+        return save(owner(request), draft, identity, confirm_removal)
 
     @router.post('/{identity}/access')
     def check(identity: str, request: Request):
         actor = owner(request)
         with db() as connection:
             row = find(connection, actor, identity)
-        checked = {}
-        for entry in path_entries(row):
-            message = probe(entry)
-            checked[entry['path']] = {'accessible': message is None, 'message': message}
+        checked = {entry['path']: check_path(entry['path'], entry['kind']) for entry in path_entries(row)}
         with db() as connection:
             updated = connection.execute(
-                'UPDATE source SET checked=? WHERE owner=? AND id=? AND revision=?',
-                (json.dumps(checked, ensure_ascii=False), actor, identity, row['revision']),
+                'UPDATE source SET checked=? WHERE owner=? AND id=? AND revision=? AND checked=?',
+                (json.dumps(checked, ensure_ascii=False), actor, identity, row['revision'], row['checked']),
             )
             if not updated.rowcount:
-                raise IdentityError('知识库已修改，请重新执行访问验证', 409)
+                raise IdentityError('知识库配置或验证结果已更新，请重新执行访问验证', 409)
             return access_result(find(connection, actor, identity))
 
     def source_paths(row):
         return {entry['path'] for entry in path_entries(row)}
-
-    def probe(row):
-        path = Path(row['path'])
-        try:
-            mode = path.stat().st_mode
-            if row['kind'] == 'directory' and stat.S_ISDIR(mode):
-                with os.scandir(path) as entries:
-                    next(entries, None)
-            elif row['kind'] == 'file' and stat.S_ISREG(mode):
-                # O_NONBLOCK also prevents hanging if a file is replaced by a pipe.
-                descriptor = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
-                try:
-                    if not stat.S_ISREG(os.fstat(descriptor).st_mode):
-                        return '路径不是普通文件'
-                finally:
-                    os.close(descriptor)
-            else:
-                return '实际路径类型与资料类型不一致'
-            return None
-        except FileNotFoundError:
-            message = '找不到该路径，请确认文件存在或共享存储已挂载'
-        except PermissionError:
-            message = '没有读取权限，请检查本机账户的访问权限'
-        except OSError:
-            message = '无法访问该路径，请检查存储连接'
-        return message
 
     @router.get('/{identity}/references')
     def references(identity: str, request: Request):
@@ -312,6 +366,12 @@ def knowledge_source_router(root, portal, require):
         with db() as connection:
             source = find(connection, actor, identity)
         paths = source_paths(source)
+        groups = json.loads(source['groups'])
+        scopes = {}
+        for group in groups:
+            scopes[group['id']] = group['name']
+            for child in group['children']:
+                scopes[child['id']] = f"{group['name']} / {child['name']}"
         items = []
         with portal.db() as connection:
             rows = connection.execute(
@@ -320,7 +380,12 @@ def knowledge_source_router(root, portal, require):
             for row in rows:
                 workspace, _ = portal._read(row)
                 if identity in workspace.knowledgeSourceIds:
-                    items.append({'id': workspace.id, 'name': workspace.name, 'path': source['path']})
+                    items.append({'id': workspace.id, 'name': workspace.name,
+                                  'path': '整个知识库' if groups else source['path']})
+                    continue
+                selected = [scopes[scope] for scope in workspace.knowledgeSourceIds if scope in scopes]
+                if selected:
+                    items.append({'id': workspace.id, 'name': workspace.name, 'path': '、'.join(selected)})
                     continue
                 for value in workspace.knowledgeDirectories or [workspace.knowledge]:
                     if value and os.path.normpath(value) in paths:

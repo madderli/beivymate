@@ -36,7 +36,6 @@ test("formal workspace form saves multiple entries and permits identifier change
     });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   await page.getByRole("button", { name: "工作区", exact: true }).click();
   await page
     .getByRole("button", { name: "新增工作区", exact: true })
@@ -101,7 +100,6 @@ test("formal workspace with unfinished tasks is read-only", async ({
     }),
   );
   await page.goto("/");
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   await page.getByRole("button", { name: "工作区", exact: true }).click();
   const card = page.locator(".wcd-card").first();
   await expect(
@@ -154,7 +152,6 @@ test("formal workspace disable is confirmed, persisted and prevents composition 
     });
   });
   await page.goto("/");
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   await page.getByRole("button", { name: "工作区", exact: true }).click();
   const card = page.locator(".wcd-card").first();
   await expect(card.locator(".wcd-tags").first()).toContainText("CIS");

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Task } from "./model";
+import { needsTaskAttention, type Task } from "./model";
 import { useTaskGreeting, useWorkspaceGreeting } from "./useTimeGreeting";
 
 export default function TaskReminder({
@@ -13,7 +13,7 @@ export default function TaskReminder({
 }) {
   const greeting = useTaskGreeting();
   const workspaceGreeting = useWorkspaceGreeting();
-  const pending = tasks.filter((t) => t.status !== "completed");
+  const pending = tasks.filter(needsTaskAttention);
   return (
     <section className="task-reminder" aria-label="AI 任务提醒">
       <span className="task-reminder-avatar" aria-hidden="true">
@@ -39,7 +39,7 @@ export default function TaskReminder({
                   项任务需要你的协助。
                 </>
               ) : (
-                "当前没有未完成任务，可以从容地开始新的目标。"
+                "当前没有待处理任务，可以从容地开始新的目标。"
               )}
             </>
           ) : pending.length ? (

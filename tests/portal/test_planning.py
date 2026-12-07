@@ -222,8 +222,21 @@ def test_workspace_locked_until_task_is_closed(portal):
         response = c.patch(url, json={**changes, 'expectedRevision': workspace['revision']})
         assert response.status_code == 409
         assert '未关闭任务' in response.json()['message']
-    with service.db() as db:
-        db.execute("UPDATE task_lifecycle SET closed_at='closed' WHERE task=?", (task_id,))
+    task = c.get('/api/v1/workbench').json()['tasks'][0]
+    assert 'close' in task['allowedActions']
+    close_url = f'/api/v1/tasks/{task_id}/actions'
+    closed = c.post(close_url, json={
+        'action': 'close', 'expectedRevision': task['revision'], 'reason': '已核对交付结果',
+    }, headers={'Idempotency-Key': 'close-workspace-task'})
+    assert closed.status_code == 200, closed.text
+    latest = c.get('/api/v1/workbench').json()['tasks'][0]
+    assert latest['closedAt'] and not latest['allowedActions']
+    assert any('已核对交付结果' in event for event in latest['history'])
+    messages_url = f'/api/v1/conversations/task%3A{task_id}/messages'
+    assert c.get(messages_url).status_code == 200
+    rejected = c.post(messages_url, json={'text': '修改已关闭任务的会话'},
+                      headers={'Idempotency-Key': 'closed-task-chat'})
+    assert rejected.status_code == 409
     assert c.patch(url, json={'shortName': 'NEW', 'expectedRevision': workspace['revision']}).status_code == 422
     response = c.patch(url, json={'name': '新名称', 'expectedRevision': workspace['revision']})
     assert response.status_code == 200, response.text

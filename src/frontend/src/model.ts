@@ -90,6 +90,7 @@ export type Task = {
   closedAt?: string | null;
   allowedActions: string[];
 };
+export const needsTaskAttention = (task: Task) => !task.closedAt;
 export type Workspace = {
   shortName?: string;
   knowledgeSourceIds?: string[];
@@ -120,6 +121,8 @@ export type ModelConnection = {
   name: string;
   capabilities: string[];
 };
+export type LoginRole = "tester" | "product";
+type LoginRoleOption = { id: LoginRole; name: string };
 export type Session = {
   needsInitialization?: boolean;
   entitlement?: {
@@ -128,6 +131,10 @@ export type Session = {
     expiresAt: number | null;
   };
   authenticated: boolean;
+  role?: LoginRole;
+  roleName?: string;
+  loginRoles?: LoginRoleOption[];
+  availableRoles?: LoginRoleOption[];
   user?: { id: string; name: string };
   csrfToken?: string;
   capabilities: string[];

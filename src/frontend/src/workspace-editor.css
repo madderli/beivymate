@@ -347,15 +347,28 @@
 .wsd-directory > svg {
   flex-shrink: 0;
 }
-.wsd-dialog .wsd-directory input {
+.wsd-dialog .wsd-directory > input:not([type="checkbox"]) {
   margin: 0;
   border: 0;
-  padding-left: 0;
+  border-radius: 0;
+  padding: 8px 2px;
+  flex: 1 1 0;
+  width: auto;
   min-width: 0;
   font-size: 12px;
   background: transparent;
 }
+.wsd-dialog .wsd-directory > input:not([type="checkbox"]):focus {
+  border: 0;
+  outline: none;
+  box-shadow: none;
+}
+.wsd-directory:has(> input:focus) {
+  border-color: #56826a;
+  outline: 1px solid #56826a;
+}
 .wsd-directory button {
+  flex: 0 0 auto;
   border: 0;
   background: transparent;
   color: #9aa58d;
@@ -543,27 +556,96 @@ html:has(.wsd-dialog[open]) {
 .wsd-form-scroll {
   overscroll-behavior: contain;
 }
-.wsd-knowledge-picker {
-  border: 1px solid #dfe6d8;
-  border-radius: 8px;
-  padding: 7px 10px;
+.wsd-knowledge-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  border-bottom: 1px solid #dfe6d8;
 }
-.wsd-knowledge-picker summary {
-  cursor: pointer;
+.wsd-dialog .wsd-knowledge-tabs button {
+  padding: 6px 10px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: #536650;
 }
-.wsd-knowledge-picker summary small {
-  margin-left: 6px;
+.wsd-dialog .wsd-knowledge-tabs button[aria-selected="true"] {
+  border-bottom-color: #578267;
+  background: #edf3e8;
+  color: #38684f;
 }
-.wsd-knowledge-options {
-  max-height: 150px;
-  overflow: auto;
-  overscroll-behavior: contain;
+.wsd-knowledge-panel {
+  padding-top: 8px;
 }
-.wsd-knowledge-options label {
+.wsd-knowledge-search {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin: 4px 0;
+  margin-bottom: 5px;
+}
+.wsd-dialog .wsd-knowledge-search input {
+  margin: 0;
+  flex: 1;
+  min-width: 0;
+}
+.wsd-knowledge-search small {
+  white-space: nowrap;
+}
+.wsd-knowledge-hint {
+  display: block;
+  margin-bottom: 5px;
+}
+.wsd-knowledge-options,
+.wsd-knowledge-children {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.wsd-knowledge-options {
+  max-height: 192px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #dfe6d8;
+  border-radius: 8px;
+  padding: 4px 8px;
+}
+.wsd-knowledge-children {
+  margin-left: 10px;
+  padding-left: 12px;
+  border-left: 1px solid #dfe6d8;
+}
+.wsd-knowledge-choice {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+}
+.wsd-dialog .wsd-knowledge-choice label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.wsd-dialog .wsd-knowledge-expand,
+.wsd-dialog .wsd-selected-knowledge button {
+  border: 0;
+  padding: 4px;
+  color: #56765c;
+  background: transparent;
+}
+.wsd-dialog .wsd-knowledge-expand {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+}
+.wsd-dialog .wsd-knowledge-expand:hover:not(:disabled) {
+  background: #edf3e8;
+}
+.wsd-knowledge-expand[aria-expanded="true"] svg {
+  transform: rotate(90deg);
 }
 .wsd-selected-knowledge {
   display: flex;
@@ -574,6 +656,9 @@ html:has(.wsd-dialog[open]) {
   margin: 6px 0 0;
 }
 .wsd-selected-knowledge li {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   padding: 2px 8px;
   border-radius: 5px;
   background: #edf3e8;
@@ -624,15 +709,6 @@ html:has(.wsd-dialog[open]) {
 .wsd-section h4 {
   margin: 10px 0 5px;
   font-size: 12px;
-}
-.wsd-knowledge-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(160px, 100%), 1fr));
-  gap: 4px 12px;
-}
-.wsd-knowledge-options label {
-  overflow-wrap: anywhere;
-  min-width: 0;
 }
 @media (max-width: 600px) {
   .wsd-dialog .wsd-default {

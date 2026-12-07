@@ -38,6 +38,7 @@ export function PersonalLogin({
   const [busy, setBusy] = useState(false);
   const initializing = !!session?.needsInitialization;
   const mode = initializing ? "initialize" : recovery ? "recover" : "login";
+  const loginRoles = session?.loginRoles ?? [];
   return (
     <AuthLayout>
       <header className="oa-section-head">
@@ -164,7 +165,11 @@ export function PersonalLogin({
                     );
                     setCode(result.recoveryCode);
                   } else {
-                    const result = await api.login(username, password);
+                    const role = loginRoles.length > 1
+                      ? loginRoles.find(({ id }) => id === data.get("role"))?.id
+                      : loginRoles[0]?.id ?? "tester";
+                    if (!role) throw new Error("请选择本次登录使用的角色。");
+                    const result = await api.login(username, password, role);
                     if (!result.authenticated) throw new Error("登录未成功。");
                     await loggedIn(result);
                   }
@@ -262,6 +267,15 @@ export function PersonalLogin({
                     }
                   />
                 </label>
+                {mode === "login" && loginRoles.length > 1 && (
+                  <label>
+                    登录角色
+                    <select name="role" defaultValue="" required>
+                      <option value="" disabled>请选择本次登录角色</option>
+                      {loginRoles.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                    </select>
+                  </label>
+                )}
                 {mode !== "login" && <p className="muted">{passwordRule}</p>}
                 {mode !== "login" && (
                   <label>
@@ -323,10 +337,39 @@ export function AccountSettings({
   return (
     <section className="panel">
       <h2>账户与试用权限</h2>
-      <p>身份：{session.user?.name} · 角色：测试工程师</p>
+      <p>身份：{session.user?.name} · 当前角色：{session.roleName ?? session.role}</p>
       <p>
         试用版开放全部已实现功能；尚未接入的功能按开发阶段开放。当前试用不设到期时间。
       </p>
+      {!!session.availableRoles?.length && (
+        <form onSubmit={async (event) => {
+          event.preventDefault();
+          const roles = new FormData(event.currentTarget).getAll("roles");
+          setBusy(true);
+          setMessage("");
+          try {
+            await request("/account/roles", { method: "PUT", body: JSON.stringify({ roles }) });
+            await changed();
+            setMessage("登录角色已保存，下次登录时可以选择。");
+          } catch (error) {
+            setMessage((error as Error).message);
+          } finally {
+            setBusy(false);
+          }
+        }}>
+          <fieldset disabled={busy}>
+            <legend>已绑定的登录角色</legend>
+            {session.availableRoles.map(({ id, name }) => (
+              <label key={id}>
+                <input type="checkbox" name="roles" value={id}
+                  defaultChecked={session.loginRoles?.some((role) => role.id === id)} />
+                {name}
+              </label>
+            ))}
+            <button className="secondary" disabled={busy}>保存登录角色</button>
+          </fieldset>
+        </form>
+      )}
       <form
         noValidate
         onSubmit={async (e) => {

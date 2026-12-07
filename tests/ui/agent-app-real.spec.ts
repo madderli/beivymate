@@ -17,7 +17,6 @@ test("real Agent app: account, default workspace, attachments, copy, configurati
   await page.getByLabel("用户名", { exact: true }).fill("agent@example.com");
   await page.getByLabel("密码", { exact: true }).fill("Secure-Password-123!");
   await page.getByRole("button", { name: "登录", exact: true }).click();
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   await page.getByRole("button", { name: "创建工作区", exact: true }).click();
   await page.getByLabel("工作区标识（简称）", { exact: true }).fill("HIS");
   await page.getByLabel("工作区名称", { exact: true }).fill("医院信息系统");
@@ -108,7 +107,6 @@ test("real Agent app: account, default workspace, attachments, copy, configurati
     ),
   ).toBe(true);
   await page.reload();
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   await page.getByRole("button", { name: "技能中心", exact: true }).click();
   await expect(page.locator(".sc-card")).toHaveCount(6);
   await expect(
@@ -147,7 +145,6 @@ test("real Agent app: account, default workspace, attachments, copy, configurati
   expect(imported.ok(), await imported.text()).toBe(true);
   expect((await imported.json()).state).toBe("discovered");
   await page.reload();
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   await page.getByRole("button", { name: "技能中心", exact: true }).click();
   const importedCard = page.locator(".sc-card").filter({
     has: page.getByRole("heading", { name: "导入分析验收", exact: true }),
@@ -162,7 +159,6 @@ test("real Agent app: account, default workspace, attachments, copy, configurati
     .click();
   await expect(importedCard.locator(".sc-state")).toHaveText("启用");
   await page.goto("/");
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   await expect(page.locator(".ad-header")).toContainText("临床信息系统");
   await page.screenshot({
     path: testInfo.outputPath("agent-production.png"),

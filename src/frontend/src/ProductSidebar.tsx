@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Brand } from "./components";
+import { AccountAvatar, Brand } from "./components";
 import "./product-sidebar.css";
 
 type IconName =
@@ -11,7 +11,6 @@ type IconName =
   | "settings"
   | "logout"
   | "chevron"
-  | "down"
   | "close";
 export function SidebarIcon({
   name,
@@ -56,7 +55,6 @@ export function SidebarIcon({
       </>
     ),
     chevron: <path d="m9 5 7 7-7 7" />,
-    down: <path d="m6 9 6 6 6-6" />,
     close: <path d="m6 6 12 12M18 6 6 18" />,
   };
   return (
@@ -101,6 +99,7 @@ export default function ProductSidebar({
   logout,
   busy = false,
   canCreate = true,
+  roleLabel,
   roleControl,
   accountLabel,
   accountMenu,
@@ -121,27 +120,18 @@ export default function ProductSidebar({
   logout: () => void;
   busy?: boolean;
   canCreate?: boolean;
+  roleLabel?: string;
   roleControl?: ReactNode;
   accountLabel?: string;
   accountMenu?: ReactNode;
   logoutLabel?: string;
 }) {
   const [expanded, setExpanded] = useState(true);
-  const [roleOpen, setRoleOpen] = useState(false);
   const sidebar = useRef<HTMLElement>(null);
-  const roleWrap = useRef<HTMLDivElement>(null);
   const closeRef = useRef(close);
   useEffect(() => {
     closeRef.current = close;
   }, [close]);
-  useEffect(() => {
-    if (!roleOpen) return;
-    const dismiss = (e: PointerEvent) => {
-      if (!roleWrap.current?.contains(e.target as Node)) setRoleOpen(false);
-    };
-    document.addEventListener("pointerdown", dismiss);
-    return () => document.removeEventListener("pointerdown", dismiss);
-  }, [roleOpen]);
   useEffect(() => {
     if (!mobile || !matchMedia("(max-width: 600px)").matches) return;
     const previousFocus = document.activeElement as HTMLElement | null;
@@ -158,9 +148,7 @@ export default function ProductSidebar({
       if ((e.target as HTMLElement).closest("dialog[open]")) return;
       if (e.key === "Escape") {
         e.preventDefault();
-        if (roleWrap.current?.querySelector(".ps-role-menu"))
-          setRoleOpen(false);
-        else closeRef.current();
+        closeRef.current();
         return;
       }
       if (e.key !== "Tab") return;
@@ -205,39 +193,17 @@ export default function ProductSidebar({
       >
         <header className="ps-topbar">
           <Brand />
-          <div className="ps-role-wrap" ref={roleWrap}>
-            {roleControl || (
-              <>
-                <button
-                  className="ps-role-pill"
-                  aria-label="当前角色：测试工程师"
-                  aria-expanded={roleOpen}
-                  onClick={() => setRoleOpen(!roleOpen)}
-                >
-                  测试工程师
-                  <SidebarIcon name="down" size={12} />
-                </button>
-                {roleOpen && (
-                  <div className="ps-role-menu">
-                    <button
-                      aria-pressed="true"
-                      onClick={() => setRoleOpen(false)}
-                    >
-                      测试工程师
-                    </button>
-                    <button disabled>产品经理 · 后续开放</button>
-                    <button disabled>开发工程师 · 后续开放</button>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
+          {(roleControl || roleLabel) && (
+            <div className="ps-role-wrap">
+              {roleControl || <span className="ps-role-pill" title="当前角色">{roleLabel}</span>}
+            </div>
+          )}
           <button className="ps-close" aria-label="关闭导航" onClick={close}>
             <SidebarIcon name="close" size={18} />
           </button>
         </header>
         <nav className="ps-scroll" aria-label="主导航">
-          <section aria-labelledby="ps-workbench-heading">
+          <section className="ps-workbench" aria-labelledby="ps-workbench-heading">
             <div className="ps-section-heading" id="ps-workbench-heading">
               工作台
             </div>
@@ -347,7 +313,7 @@ export default function ProductSidebar({
             aria-label={accountLabel}
             title="个人账户"
           >
-            <span className="ps-avatar">{userName.slice(0, 1)}</span>
+            <AccountAvatar name={userName} />
             <span className="ps-account-copy">
               <strong>{userName}</strong>
               <small>个人账户</small>

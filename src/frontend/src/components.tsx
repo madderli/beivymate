@@ -46,6 +46,9 @@ export function Brand({ compact = false }: { compact?: boolean }) {
     </div>
   );
 }
+export function AccountAvatar({ name, className = "" }: { name: string; className?: string }) {
+  return <span aria-hidden="true" className={`ps-avatar ${className}`}>{Array.from(name)[0]}</span>;
+}
 export function Dialog({
   title,
   children,

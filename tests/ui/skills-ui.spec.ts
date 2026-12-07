@@ -17,7 +17,6 @@ test("application navigation mounts skill and model pages inside one sidebar", a
     });
   });
   await page.goto("/#skills");
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   await page.getByRole("button", { name: "技能中心", exact: true }).click();
   await expect(page.getByRole("heading", { name: "我的技能库" })).toBeVisible();
   await expect(page.locator(".ad-sidebar")).toHaveCount(1);

@@ -74,6 +74,26 @@ def test_unauthenticated_workflow_access(api):
     assert c.get('/api/v1/workflow-center').status_code==401
 
 
+def test_skill_and_workflow_libraries_follow_the_authenticated_role(api):
+    client, _, _ = api
+    for identity, role in [('tester-notes', 'tester'), ('product-notes', 'product'), ('shared-notes', 'common')]:
+        skill = {**draft(), 'id': identity, 'roles': [role]}
+        assert client.put('/api/v1/skill-authoring', json=skill).status_code == 200
+    assert {item['id'] for item in client.get('/api/v1/skill-center').json()['items']} == {
+        'tester-notes', 'shared-notes',
+    }
+    flow = client.post('/api/v1/workflow-center', json={'definition': definition('tester-notes')})
+    assert flow.status_code == 200, flow.text
+    assert client.put('/api/v1/account/roles', json={'roles': ['tester', 'product']}).status_code == 200
+    credentials = {'username': 'creator', 'password': 'Secure-Password-123!', 'role': 'product'}
+    response = client.post('/api/v1/session', json=credentials)
+    assert response.status_code == 200, response.text
+    assert {item['id'] for item in client.get('/api/v1/skill-center').json()['items']} == {
+        'product-notes', 'shared-notes',
+    }
+    assert client.get('/api/v1/workflow-center').json()['items'] == []
+
+
 def test_task_lock_covers_completed_but_not_closed(api):
     c,app,owner=api;prepare(c)
     item=c.post('/api/v1/workflow-center',json={'definition':definition()}).json()

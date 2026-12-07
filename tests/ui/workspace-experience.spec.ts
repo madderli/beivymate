@@ -18,7 +18,6 @@ async function open(page: Page, empty = false) {
     }),
   );
   await page.goto("/");
-  await page.getByRole("button", { name: "进入 Agent" }).click();
 }
 for (const [time, greeting] of [
   ["00:00", "凌晨好"],

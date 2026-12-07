@@ -18,7 +18,6 @@ async function openTasks(page: Page, board: Board) {
     });
   });
   await page.goto("/#home");
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   if ((page.viewportSize()?.width || 1440) <= 600)
     await page.getByRole("button", { name: "打开导航" }).click();
   await page.getByRole("button", { name: "我的任务", exact: true }).click();
@@ -68,7 +67,7 @@ test("reminder contains tasks and compact statistics align beside the title", as
     page.locator(".task-reminder-bubble .task-pending-section .ad-group"),
   ).toHaveCount(2);
   await expect(
-    page.getByRole("heading", { name: "待完成任务", exact: true }),
+    page.getByRole("heading", { name: "待处理任务", exact: true }),
   ).toBeVisible();
   await expect(page.locator(".task-reminder-count")).toHaveText("2");
   const cardStyle = await page
@@ -116,7 +115,7 @@ test("reminder contains tasks and compact statistics align beside the title", as
   await expect(page).toHaveURL(/#task\/TASK-2026-00001-M$/);
 });
 
-test("completed tasks do not count as leftovers and the reminder updates from server data", async ({
+test("closed tasks do not count as leftovers and the reminder updates from server data", async ({
   page,
 }, info) => {
   await page.clock.setFixedTime(new Date("2026-10-15T06:00:00Z"));
@@ -125,6 +124,7 @@ test("completed tasks do not count as leftovers and the reminder updates from se
   await expect(page.locator(".task-reminder")).toContainText("下午好！");
   board.tasks.forEach((t) => {
     t.status = "completed";
+    t.closedAt = "2026-10-15T06:00:00Z";
   });
   // The board refreshes automatically; there is no manual refresh on landing pages.
   await expect(page.locator(".task-reminder")).toContainText(

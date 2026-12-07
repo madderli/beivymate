@@ -6,8 +6,9 @@
 .wcd-card {
   display: flex;
   flex-direction: column;
+  gap: var(--card-section-gap);
   min-width: 0;
-  padding: 22px;
+  padding: 22px 22px var(--card-footer-padding);
   background: #fff;
   border: 1px solid #e1e7dc;
   border-radius: 15px;
@@ -60,9 +61,6 @@
   text-overflow: ellipsis;
   color: #253a30;
 }
-.wcd-default-line {
-  margin: -5px 0 17px;
-}
 .wcd-default {
   display: inline-flex;
   align-items: center;
@@ -74,10 +72,11 @@
   color: #987437;
 }
 .wcd-default.selected svg {
-  fill: #f4e9cd;
+  fill: currentColor;
+  stroke: currentColor;
 }
 .wcd-description {
-  margin: 16px 0 18px;
+  margin: 0;
   color: #8b9582;
   font-size: 12px;
   overflow: hidden;
@@ -85,10 +84,10 @@
   text-overflow: ellipsis;
 }
 .wcd-details {
+  flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  flex: 1;
+  gap: var(--card-section-gap);
 }
 .wcd-detail-row {
   display: flex;
@@ -155,11 +154,10 @@
   display: grid;
   grid-template-columns: 1.2fr 1fr 1fr;
   gap: 8px;
-  margin-top: 20px;
   background: #f8faf4;
   border: 1px solid #edf1e5;
   border-radius: 9px;
-  padding: 13px 12px;
+  padding: 7px 12px;
 }
 .wcd-task-summary > div {
   display: flex;
@@ -167,6 +165,9 @@
   gap: 5px;
   color: #8c9980;
   font-size: 10px;
+}
+.wcd-task-summary > div > svg {
+  flex: none;
 }
 .wcd-task-summary > div + div {
   border-left: 1px solid #e5ebdc;
@@ -180,15 +181,11 @@
   font-weight: 650;
   line-height: 1.3;
 }
-.wcd-task-summary strong {
-  font-size: 22px;
-}
 .wcd-state-line {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin: 14px 0;
   font-size: 10px;
   color: #a3ab97;
 }
@@ -215,9 +212,10 @@
 }
 .wcd-card-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   border-top: 1px solid #edf0e7;
-  padding-top: 14px;
+  padding-top: var(--card-footer-padding);
 }
 .wcd-card-actions button {
   border: 1px solid #e2e8da;
@@ -291,7 +289,7 @@
     grid-template-columns: 1fr;
   }
   .wcd-card {
-    padding: 18px;
+    padding: 18px 18px var(--card-footer-padding);
   }
   .wcd-state-line {
     flex-wrap: wrap;
@@ -365,16 +363,6 @@
 }
 .production-agent .workspace-state-notice {
   flex-shrink: 0;
-}
-.wcd-confirm > footer .primary {
-  background: #34745b;
-  color: white;
-  border: 1px solid #34745b;
-}
-.wcd-confirm > footer .secondary {
-  background: white;
-  color: #78906b;
-  border: 1px solid #dfe6d7;
 }
 @media (max-width: 600px) {
   .production-agent .workspace-state-notice {

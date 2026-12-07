@@ -3,6 +3,7 @@ import json
 from urllib.parse import quote
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from pydantic import ValidationError
 from beivymate.identity.service import IdentityError
@@ -40,6 +41,16 @@ def portal_router(service, require):
         user = require(request, 'workspace.write')['user']['id']
         return call(lambda: {'items': service.workspace_knowledge(user)})
 
+    @router.get('/workspaces/{id}/knowledge')
+    def workspace_knowledge_details(id: str, request: Request):
+        user = require(request, 'workbench.read')['user']['id']
+        return call(lambda: service.workspace_knowledge_details(user, id))
+
+    @router.post('/workspaces/{id}/knowledge/access')
+    def check_workspace_knowledge(id: str, request: Request):
+        user = require(request, 'workspace.write')['user']['id']
+        return call(lambda: service.check_workspace_knowledge(user, id))
+
     @router.post('/workspaces/pick-knowledge-path')
     def pick_workspace_path(request: Request, selection: PathSelection):
         require(request, 'workspace.write')
@@ -49,13 +60,13 @@ def portal_router(service, require):
     async def create_workspace(request: Request):
         user = require(request, 'workspace.write')['user']['id']
         data = await body(request)
-        return call(lambda: service.workspace(user, data))
+        return await run_in_threadpool(call, lambda: service.workspace(user, data))
 
     @router.patch('/workspaces/{id}')
     async def update_workspace(id: str, request: Request):
         user = require(request, 'workspace.write')['user']['id']
         data = await body(request)
-        return call(lambda: service.workspace(user, data, id))
+        return await run_in_threadpool(call, lambda: service.workspace(user, data, id))
 
     @router.post('/tasks', status_code=201)
     async def create_task(request: Request):
@@ -94,8 +105,8 @@ def portal_router(service, require):
         if data.get('action') == 'delete':
             raise IdentityError('任务及过程文档必须保留，不能删除。', 409)
         from beivymate.scheduling.service import TERMINAL
-        if any(r['status'] not in TERMINAL for r in service.runs.list(user, id)):
-            raise IdentityError('请通过运行面板控制当前运行；结束后才能删除任务。', 409)
+        if data.get('action') != 'close' and any(r['status'] not in TERMINAL for r in service.runs.list(user, id)):
+            raise IdentityError('请通过运行面板控制当前运行。', 409)
         return call(lambda: service.action(user, id, data, request.headers.get("idempotency-key")))
 
     @router.get('/tasks/{id}/attachments/{attachment}')

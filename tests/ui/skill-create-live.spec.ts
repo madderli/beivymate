@@ -38,7 +38,6 @@ test("create skill against real local API, resume draft, resources, validation a
   });
   const session = await login.json();
   await page.goto("/#skills");
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   await page.getByRole("button", { name: "技能中心", exact: true }).click();
   await page
     .getByRole("button", { name: "新建技能", exact: true })
@@ -159,7 +158,6 @@ test("create skill against real local API, resume draft, resources, validation a
   );
   await dialog.getByRole("button", { name: "关闭新建技能" }).click();
   await page.reload();
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   await page.getByRole("button", { name: "技能中心", exact: true }).click();
   const card = page.locator(".sc-card").filter({
     has: page.getByRole("heading", { name: "Meeting Notes", exact: true }),
@@ -330,7 +328,6 @@ test("creation help icons and linked documents match the approved prototype", as
     data: { username: "creator", password: "Secure-Password-123!" },
   });
   await page.goto("/#skills");
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   await page.getByRole("button", { name: "技能中心", exact: true }).click();
   await page
     .getByRole("button", { name: "新建技能", exact: true })
@@ -520,7 +517,6 @@ test("search, centered steps, modal scroll lock and clean skill preview", async 
     data: { username: "creator", password: "Secure-Password-123!" },
   });
   await page.goto("/#skills");
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   await page.getByRole("button", { name: "技能中心", exact: true }).click();
   const search = page.getByPlaceholder("搜索名称、标识或技能描述…");
   await search.focus();
@@ -743,7 +739,6 @@ test("skill cards clamp descriptions and collect issues at the bottom", async ({
     data: { action: "validate", revision: saved.revision },
   });
   await page.goto("/#skills");
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   await page.getByRole("button", { name: "技能中心", exact: true }).click();
   const card = page.locator(".sc-card").filter({
     has: page.getByRole("heading", { name: "卡片长内容检查", exact: true }),

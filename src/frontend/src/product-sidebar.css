@@ -38,7 +38,6 @@
   width: 108px;
 }
 .ps-role-wrap {
-  position: relative;
   flex-shrink: 0;
 }
 .agent-demo .product-sidebar .ps-role-pill,
@@ -58,29 +57,6 @@
   width: auto;
   max-width: 110px;
 }
-.ps-role-menu {
-  position: absolute;
-  right: 0;
-  top: 39px;
-  width: 165px;
-  background: white;
-  border: 1px solid #e2e6de;
-  border-radius: 12px;
-  padding: 5px;
-  box-shadow: 0 12px 26px #16231b2e;
-  z-index: 70;
-}
-.agent-demo .ps-role-menu button {
-  width: 100%;
-  padding: 9px 10px;
-  font-size: 12px;
-  justify-content: flex-start;
-  border-radius: 8px;
-}
-.agent-demo .ps-role-menu button[aria-pressed="true"] {
-  color: #356b54;
-  background: #e9f0e4;
-}
 .agent-demo .product-sidebar .ps-close {
   display: none;
   padding: 3px;
@@ -93,11 +69,17 @@
 .agent-demo .product-sidebar nav.ps-scroll {
   flex: 1;
   min-height: 0;
-  display: block;
+  display: flex;
+  flex-direction: column;
   padding: 14px 12px 10px;
+  border: 0;
+}
+.ps-workbench {
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   scrollbar-width: thin;
-  border: 0;
+  overscroll-behavior: contain;
 }
 .ps-section-heading {
   height: 28px;
@@ -253,6 +235,10 @@
   margin: 8px;
 }
 .ps-tools {
+  --ps-tool-row-height: 44px;
+  display: grid;
+  grid-template-rows: auto repeat(4, var(--ps-tool-row-height));
+  flex: none;
   margin-top: 12px;
   padding-top: 10px;
   border-top: 1px solid #dce4d6;
@@ -262,7 +248,7 @@
 }
 .agent-demo .product-sidebar .ps-tool-item {
   width: 100%;
-  height: 44px;
+  height: var(--ps-tool-row-height);
   padding: 0 12px;
   display: flex;
   justify-content: flex-start;

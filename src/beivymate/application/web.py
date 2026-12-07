@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from beivymate.identity.service import IdentityError, IdentityService
+from beivymate.identity.service import IdentityError, IdentityService, LOGIN_ROLES
 from beivymate.identity.credentials import CredentialVault
 
 COOKIE = 'beivymate_session'
@@ -19,7 +19,7 @@ class Login(BaseModel):
     model_config = ConfigDict(extra='forbid')
     username: str = Field(min_length=1, max_length=254)
     password: str = Field(min_length=1, max_length=256, repr=False)
-    role: str = 'tester'
+    role: str | None = Field(default=None, max_length=32)
 
 
 class Initialize(Login):
@@ -43,6 +43,11 @@ class PasswordChange(BaseModel):
 class Profile(BaseModel):
     model_config = ConfigDict(extra="forbid")
     name: str = Field(min_length=1, max_length=80)
+
+
+class AccountRoles(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    roles: list[str] = Field(min_length=1, max_length=len(LOGIN_ROLES))
 
 
 class Credential(BaseModel):
@@ -177,8 +182,11 @@ def create_app(data_dir: Path, setup_token: str, *, origins=None, vault=None, wo
 
     @app.get('/api/v1/skill-center')
     def skill_packages(request: Request):
-        require(request, 'configuration.manage')
+        actor = require(request, 'configuration.manage')
         result = skill_center.scan()
+        result['items'] = [
+            item for item in result['items'] if actor['role'] in item['roles'] or 'common' in item['roles']
+        ]
         result['migrationReports'] = migration_reports
         references = portal.skill_references()
         for item in result['items']:
@@ -295,15 +303,13 @@ def create_app(data_dir: Path, setup_token: str, *, origins=None, vault=None, wo
 
     @app.post('/api/v1/account/initialize', status_code=201)
     def initialize(body: Initialize):
-        if body.role != 'tester':
-            raise IdentityError('当前只提供测试工程师角色。', 422)
+        if body.role not in (None, 'tester'):
+            raise IdentityError('创建账户后可在个人账户中绑定其他角色。', 422)
         return {'recoveryCode': service.initialize(body.username, body.password, body.name, body.setupToken)}
 
     @app.post('/api/v1/session')
     def login(body: Login, request: Request):
-        if body.role != 'tester':
-            raise IdentityError('当前只提供测试工程师角色。', 422)
-        token = service.login(body.username, body.password)
+        token = service.login(body.username, body.password, body.role)
         service.logout(request.cookies.get(COOKIE)) if request.cookies.get(COOKIE) else None
         response = JSONResponse(service.session(token))
         response.set_cookie(COOKIE, token, max_age=service.session_seconds,
@@ -335,6 +341,12 @@ def create_app(data_dir: Path, setup_token: str, *, origins=None, vault=None, wo
         require(request, 'account.manage')
         service.rename(request.cookies[COOKIE], body.name)
         return {'saved': True}
+
+    @app.put('/api/v1/account/roles')
+    def update_account_roles(body: AccountRoles, request: Request):
+        require(request, 'account.manage')
+        service.set_roles(request.cookies[COOKIE], body.roles)
+        return service.session(request.cookies[COOKIE])
 
     @app.put('/api/v1/account/credentials/{connection}')
     def save_credential(connection: str, body: Credential, request: Request):

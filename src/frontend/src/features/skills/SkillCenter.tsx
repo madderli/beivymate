@@ -195,10 +195,12 @@ export default function SkillCenter({
   embedded = false,
   page = "skills",
   navigate,
+  sessionRole,
 }: {
   embedded?: boolean;
   page?: string;
   navigate?: (page: string) => void;
+  sessionRole?: SkillRole;
 }) {
   const [skills, setSkills] = useState<Skill[]>([]);
   const [cardDetails, setCardDetails] = useState<{
@@ -278,7 +280,8 @@ export default function SkillCenter({
       window.removeEventListener("focus", reload);
     };
   }, []);
-  const [role, setRole] = useLocalState<SkillRole>("role", () => "tester");
+  const [previewRole, setRole] = useLocalState<SkillRole>("role", () => "tester");
+  const role = embedded ? sessionRole ?? "tester" : previewRole;
   const [status, setStatus] = useState("all");
   const [references, setReferences] = useState<Skill>();
   const [viewing, setViewing] = useState(false);

@@ -14,6 +14,8 @@ from beivymate.identity.access import AccessPolicy
 from argon2 import PasswordHasher
 from argon2.exceptions import VerificationError, InvalidHashError
 
+LOGIN_ROLES = {'tester': '测试工程师', 'product': '产品经理'}
+
 
 class IdentityError(Exception):
     def __init__(self, message: str, status: int = 400):
@@ -45,6 +47,7 @@ class IdentityService:
                 CREATE TABLE IF NOT EXISTS session (
                     token TEXT PRIMARY KEY, csrf TEXT NOT NULL, expires REAL NOT NULL
                 );
+                CREATE TABLE IF NOT EXISTS account_role (role TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS throttle (
                     bucket TEXT PRIMARY KEY, attempts INTEGER NOT NULL, until REAL NOT NULL
                 );
@@ -53,6 +56,11 @@ class IdentityService:
                     action TEXT NOT NULL
                 );
             """)
+            db.execute("BEGIN IMMEDIATE")
+            if 'role' not in {row['name'] for row in db.execute('PRAGMA table_info(session)')}:
+                db.execute("ALTER TABLE session ADD COLUMN role TEXT NOT NULL DEFAULT 'tester'")
+            if db.execute('SELECT 1 FROM account').fetchone() and not self._roles(db):
+                db.execute("INSERT INTO account_role VALUES ('tester')")
         path.chmod(0o600)
 
     @contextmanager
@@ -116,22 +124,54 @@ class IdentityService:
             uid = str(uuid.uuid4())
             db.execute("INSERT INTO account VALUES (1, ?, ?, ?, ?, ?)",
                        (uid, username, name.strip(), self.hasher.hash(password), digest(recovery)))
+            db.execute("INSERT INTO account_role VALUES ('tester')")
             self._audit(db, 'account.initialized', uid)
         return recovery
 
-    def login(self, username, password):
+    @staticmethod
+    def _roles(db):
+        return [row['role'] for row in db.execute('SELECT role FROM account_role ORDER BY rowid')]
+
+    @staticmethod
+    def _role_options(roles):
+        return [{'id': role, 'name': LOGIN_ROLES[role]} for role in LOGIN_ROLES if role in roles]
+
+    def set_roles(self, token, roles):
+        if not roles or len(set(roles)) != len(roles) or any(role not in LOGIN_ROLES for role in roles):
+            raise IdentityError('请选择至少一个已开放的登录角色，角色不能重复。', 422)
+        with self.db() as db:
+            current = db.execute('SELECT role FROM session WHERE token=? AND expires>?',
+                                 (digest(token or ''), self.clock())).fetchone()
+            if not current:
+                raise IdentityError('会话已失效，请重新登录。', 401)
+            if current['role'] not in roles:
+                raise IdentityError('请先以要保留的角色重新登录，再移除当前角色。', 409)
+            old_roles = set(self._roles(db))
+            removed = old_roles - set(roles)
+            db.executemany('DELETE FROM session WHERE role=?', ((role,) for role in removed))
+            db.executemany('DELETE FROM account_role WHERE role=?', ((role,) for role in removed))
+            db.executemany('INSERT INTO account_role VALUES (?)', ((role,) for role in roles if role not in old_roles))
+            if old_roles != set(roles):
+                self._audit(db, 'account.roles_changed', db.execute('SELECT id FROM account').fetchone()['id'])
+
+    def login(self, username, password, role=None):
         self._attempt('login')
         with self.db() as db:
             account = db.execute("SELECT * FROM account").fetchone()
             valid = self._verify(account['password'] if account else self.dummy_hash, password)
             if not account or not valid or not hmac.compare_digest(account['username'].encode(), username.encode()):
                 raise IdentityError("用户名或密码错误。", 401)
+            roles = self._roles(db)
+            if role is None and len(roles) == 1:
+                role = roles[0]
+            if role not in roles:
+                raise IdentityError('请选择一个已绑定的登录角色。', 422)
             if self.hasher.check_needs_rehash(account['password']):
                 db.execute("UPDATE account SET password=?", (self.hasher.hash(password),))
             token, csrf = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
             db.execute("DELETE FROM session WHERE expires<=?", (self.clock(),))
-            db.execute("INSERT INTO session VALUES (?, ?, ?)",
-                       (digest(token), csrf, self.clock() + self.session_seconds))
+            db.execute("INSERT INTO session (token, csrf, expires, role) VALUES (?, ?, ?, ?)",
+                       (digest(token), csrf, self.clock() + self.session_seconds, role))
             db.execute("DELETE FROM throttle WHERE bucket='login'")
             self._audit(db, 'session.login', account['id'])
             return token
@@ -139,16 +179,22 @@ class IdentityService:
     def session(self, token):
         with self.db() as db:
             account = db.execute("SELECT * FROM account").fetchone()
+            roles = self._role_options(self._roles(db))
             row = db.execute("SELECT * FROM session WHERE token=? AND expires>?",
                              (digest(token or ''), self.clock())).fetchone()
             if not row or not account:
-                return {"authenticated": False, "needsInitialization": account is None, "capabilities": []}
+                return {"authenticated": False, "needsInitialization": account is None, "capabilities": [],
+                        "loginRoles": roles}
+            capabilities = self.access.capabilities(self.clock())
+            if row['role'] != 'tester':
+                capabilities = [capability for capability in capabilities if capability != 'task.execute']
             return {"authenticated": True, "needsInitialization": False,
                     "user": {"id": account['id'], "name": account['name'], "username": account['username']},
-                    "csrfToken": row['csrf'], "role": "tester",
+                    "csrfToken": row['csrf'], "role": row['role'], "roleName": LOGIN_ROLES[row['role']],
+                    "loginRoles": roles, "availableRoles": self._role_options(LOGIN_ROLES),
                     "expiresAt": row['expires'],
                     "entitlement": self.access.describe(),
-                    "capabilities": self.access.capabilities(self.clock())}
+                    "capabilities": capabilities}
 
     def require(self, token, csrf=None, capability=None):
         session = self.session(token)

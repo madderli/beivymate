@@ -1,8 +1,93 @@
 import { useId, useState } from "react";
-import { Check, CircleHelp, FileText, FolderOpen, LockKeyhole, Plus, X } from "lucide-react";
+import { Check, ChevronRight, CircleHelp, FileText, FolderOpen, LockKeyhole, Plus, X } from "lucide-react";
 import { Dialog } from "./components";
 import { RequiredMark } from "./RequiredMark";
 import "./workspace-editor.css";
+export type WorkspaceKnowledge = {
+  id: string;
+  name: string;
+  children?: WorkspaceKnowledge[];
+  hasOwnPaths?: boolean;
+};
+
+type KnowledgeSelection = "none" | "partial" | "all";
+
+function knowledgeSelections(items: WorkspaceKnowledge[], selected: Set<string>) {
+  const states = new Map<string, KnowledgeSelection>();
+  function visit(item: WorkspaceKnowledge, inherited = false): KnowledgeSelection {
+    const checked = inherited || selected.has(item.id);
+    const children = (item.children ?? []).map((child) => visit(child, checked));
+    let state: KnowledgeSelection = "none";
+    if (checked || (!item.hasOwnPaths && children.length && children.every((value) => value === "all"))) {
+      state = "all";
+    } else if (children.some((value) => value !== "none")) {
+      state = "partial";
+    }
+    states.set(item.id, state);
+    return state;
+  }
+  items.forEach((item) => visit(item));
+  return states;
+}
+
+function filterKnowledge(items: WorkspaceKnowledge[], query: string): WorkspaceKnowledge[] {
+  if (!query) return items;
+  return items.flatMap((item) => {
+    if (item.name.toLowerCase().includes(query)) return [item];
+    const children = filterKnowledge(item.children ?? [], query);
+    return children.length ? [{ ...item, children }] : [];
+  });
+}
+
+function knowledgeIndex(items: WorkspaceKnowledge[], parent = ""): [string, { item: WorkspaceKnowledge; label: string }][] {
+  return items.flatMap((item) => {
+    const label = parent ? `${parent} / ${item.name}` : item.name;
+    return [[item.id, { item, label }], ...knowledgeIndex(item.children ?? [], label)];
+  });
+}
+
+function KnowledgeChoice({ item, selected, states, onSelect, inherited = false, searching }: {
+  item: WorkspaceKnowledge;
+  selected: Set<string>;
+  states: Map<string, KnowledgeSelection>;
+  onSelect: (id: string, checked: boolean) => void;
+  inherited?: boolean;
+  searching: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const id = useId();
+  const checked = selected.has(item.id);
+  const state = states.get(item.id);
+  const open = expanded || searching;
+  return (
+    <li>
+      <div className="wsd-knowledge-choice">
+        <label>
+          <input type="checkbox" checked={state === "all"} disabled={inherited}
+            ref={(input) => { if (input) input.indeterminate = state === "partial"; }}
+            onChange={(event) => onSelect(item.id, event.target.checked)} />
+          <span>{item.name}</span>
+        </label>
+        {Boolean(item.children?.length) && (
+          <button type="button" aria-expanded={open} aria-controls={id} disabled={searching}
+            aria-label={`${open ? "收起" : "展开"}${item.name}`}
+            className="wsd-knowledge-expand" onClick={() => setExpanded(!expanded)}>
+            <ChevronRight size={14} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+      {item.children && (
+        <ul className="wsd-knowledge-children" id={id} hidden={!open}>
+          {open && item.children.map((child) => (
+            <KnowledgeChoice key={child.id} item={child} selected={selected} states={states} onSelect={onSelect}
+              inherited={inherited || checked} searching={searching} />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 export type WorkspaceDraft = {
   key: string;
   id: string;
@@ -37,7 +122,7 @@ export function WorkspaceEditor({
   initial?: WorkspaceDraft;
   defaultChecked?: boolean;
   existing: WorkspaceDraft[];
-  knowledge?: { id: string; name: string }[];
+  knowledge?: WorkspaceKnowledge[];
   knowledgeError?: string;
   pickPath?: (kind: "file" | "directory") => Promise<string | null>;
   canSetDefault?: boolean;
@@ -50,11 +135,16 @@ export function WorkspaceEditor({
       : { ...blank(), isDefault: defaultChecked },
   );
   const shortNameId = useId();
+  const knowledgeTabsId = useId();
+  const [knowledgeTab, setKnowledgeTab] = useState<"library" | "custom">("library");
   const [knowledgeQuery, setKnowledgeQuery] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const matchingKnowledge = knowledge.filter(({ name }) => name.toLowerCase().includes(knowledgeQuery.trim().toLowerCase()));
-  const selectedKnowledge = knowledge.filter(({ id }) => value.knowledgeSourceIds?.includes(id));
+  const query = knowledgeQuery.trim().toLowerCase();
+  const matchingKnowledge = filterKnowledge(knowledge, query);
+  const indexedKnowledge = new Map(knowledgeIndex(knowledge));
+  const selectedKnowledge = new Set(value.knowledgeSourceIds);
+  const knowledgeStates = knowledgeSelections(knowledge, selectedKnowledge);
   const locked = Boolean(initial?.pending.length);
   const patch = <K extends keyof WorkspaceDraft>(
     key: K,
@@ -63,6 +153,12 @@ export function WorkspaceEditor({
     setValue((old) => ({ ...old, [key]: next }));
     setError("");
   };
+  function selectKnowledge(id: string, checked: boolean) {
+    const item = indexedKnowledge.get(id)?.item;
+    const descendants = new Set(knowledgeIndex(item?.children ?? []).map(([id]) => id));
+    const rest = [...selectedKnowledge].filter((key) => key !== id && !descendants.has(key));
+    patch("knowledgeSourceIds", checked ? [...rest, id] : rest);
+  }
   async function selectPath(index: number, kind: "file" | "directory") {
     if (!pickPath || busy) return;
     setBusy(true);
@@ -222,98 +318,120 @@ export function WorkspaceEditor({
               <h3>
                 <span>02</span>知识来源
               </h3>
-              <h4>从知识库选择</h4>
-              {knowledge.length > 0 && (
-                <details className="wsd-knowledge-picker">
-                  <summary>选择知识 <small>已选 {value.knowledgeSourceIds?.length ?? 0} 项</small></summary>
-                  <input
-                    type="search"
-                    aria-label="搜索知识名称"
-                    placeholder="搜索知识名称…"
-                    value={knowledgeQuery}
-                    onChange={(event) => setKnowledgeQuery(event.target.value)}
+              <div className="wsd-knowledge-tabs" role="tablist" aria-label="知识来源">
+                {(["library", "custom"] as const).map((tab) => (
+                  <button key={tab} type="button" role="tab" id={`${knowledgeTabsId}-${tab}`}
+                    aria-selected={knowledgeTab === tab} aria-controls={`${knowledgeTabsId}-${tab}-panel`}
+                    tabIndex={knowledgeTab === tab ? 0 : -1} onClick={() => setKnowledgeTab(tab)}
                     onKeyDown={(event) => {
-                      if (event.key === "Enter") event.preventDefault();
-                    }}
-                  />
-                  <div className="wsd-knowledge-options" role="group" aria-label="知识库条目">
-                    {matchingKnowledge.length === 0 && <small>没有匹配的知识。</small>}
-                    {matchingKnowledge.map(({ id, name }) => (
-                      <label key={id}>
-                        <input type="checkbox" checked={value.knowledgeSourceIds?.includes(id) ?? false}
-                          onChange={(event) => {
-                            const selected = value.knowledgeSourceIds ?? [];
-                            patch("knowledgeSourceIds", event.target.checked ? [...selected, id] : selected.filter((item) => item !== id));
-                          }} />
-                        {name}
-                      </label>
-                    ))}
-                  </div>
-                </details>
-              )}
-              {selectedKnowledge.length > 0 && (
-                <ul className="wsd-selected-knowledge" aria-label="已选知识">
-                  {selectedKnowledge.map(({ id, name }) => <li key={id}>{name}</li>)}
-                </ul>
-              )}
-              {knowledgeError && <p role="alert">{knowledgeError}</p>}
-              <h4>补充知识来源</h4>
-              <p className="wsd-section-description">
-                可填写此工作空间专用的文件或文件夹绝对路径，任务可按需选用。
-              </p>
-              <div className="wsd-directories">
-                {value.directories.map((path, index) => (
-                  <div className="wsd-directory" key={index}>
-                    {pickPath ? (
-                      <>
-                        <button type="button" aria-label="选择文件夹" title="选择文件夹" onClick={() => void selectPath(index, "directory")}>
-                          <FolderOpen size={17} />
-                        </button>
-                        <button type="button" aria-label="选择文件" title="选择文件" onClick={() => void selectPath(index, "file")}>
-                          <FileText size={17} />
-                        </button>
-                      </>
-                    ) : <FolderOpen size={17} />}
-                    <input
-                      aria-label={`知识路径 ${index + 1}`}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.nativeEvent.isComposing)
-                          e.preventDefault();
-                      }}
-                      value={path}
-                      onChange={(e) =>
-                        patch(
-                          "directories",
-                          value.directories.map((v, i) =>
-                            i === index ? e.target.value : v,
-                          ),
-                        )
-                      }
-                      placeholder="输入文件或文件夹路径，例如 /knowledge/product-docs"
-                    />
-                    <button
-                      type="button"
-                      aria-label={`移除知识路径 ${index + 1}`}
-                      onClick={() =>
-                        patch(
-                          "directories",
-                          value.directories.filter((_, i) => i !== index),
-                        )
-                      }
-                    >
-                      <X size={15} />
-                    </button>
-                  </div>
+                      if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+                      event.preventDefault();
+                      const next = event.key === "Home" ? "library" : event.key === "End" ? "custom"
+                        : tab === "library" ? "custom" : "library";
+                      setKnowledgeTab(next);
+                      document.getElementById(`${knowledgeTabsId}-${next}`)?.focus();
+                    }}>
+                    {tab === "library" ? "知识库" : "补充知识"}
+                  </button>
                 ))}
               </div>
-              <button
-                type="button"
-                className="wsd-add-directory"
-                onClick={() => patch("directories", [...value.directories, ""])}
-              >
-                <Plus size={15} />
-                添加知识路径
-              </button>
+              <div className="wsd-knowledge-panel" role="tabpanel" id={`${knowledgeTabsId}-library-panel`}
+                aria-labelledby={`${knowledgeTabsId}-library`} hidden={knowledgeTab !== "library"}>
+                {knowledge.length > 0 && (
+                  <>
+                    <div className="wsd-knowledge-search">
+                      <input type="search" aria-label="搜索知识名称" placeholder="搜索知识名称…"
+                        value={knowledgeQuery} onChange={(event) => setKnowledgeQuery(event.target.value)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" && !event.nativeEvent.isComposing) event.preventDefault();
+                        }} />
+                      <small>已选 {value.knowledgeSourceIds?.length ?? 0} 项</small>
+                    </div>
+                    {knowledge.some((item) => item.children?.length) && (
+                      <small className="wsd-knowledge-hint">勾选上级可引用全部下级，展开后也可以单独选择。</small>
+                    )}
+                    {matchingKnowledge.length ? (
+                      <ul className="wsd-knowledge-options" aria-label="知识库条目">
+                        {matchingKnowledge.map((item) => (
+                          <KnowledgeChoice key={item.id} item={item} selected={selectedKnowledge} states={knowledgeStates}
+                            onSelect={selectKnowledge} searching={Boolean(query)} />
+                        ))}
+                      </ul>
+                    ) : <small>没有匹配的知识。</small>}
+                  </>
+                )}
+                {selectedKnowledge.size > 0 && (
+                  <ul className="wsd-selected-knowledge" aria-label="已选知识">
+                    {[...selectedKnowledge].map((id) => {
+                      const name = indexedKnowledge.get(id)?.label ?? (knowledge.length ? "引用已不可用" : "已选知识");
+                      return <li key={id}>{name}
+                        <button type="button" aria-label={`移除${name}`} onClick={() => selectKnowledge(id, false)}><X size={12} /></button>
+                      </li>;
+                    })}
+                  </ul>
+                )}
+                {knowledgeError && <p role="alert">{knowledgeError}</p>}
+                {!knowledgeError && !knowledge.length && <small>没有可选的知识库条目。</small>}
+              </div>
+              <div className="wsd-knowledge-panel" role="tabpanel" id={`${knowledgeTabsId}-custom-panel`}
+                aria-labelledby={`${knowledgeTabsId}-custom`} hidden={knowledgeTab !== "custom"}>
+                <p className="wsd-section-description">
+                  可填写此工作空间专用的文件或文件夹绝对路径，任务可按需选用。
+                </p>
+                <div className="wsd-directories">
+                  {value.directories.map((path, index) => (
+                    <div className="wsd-directory" key={index}>
+                      {pickPath ? (
+                        <>
+                          <button type="button" aria-label="选择文件夹" title="选择文件夹" onClick={() => void selectPath(index, "directory")}>
+                            <FolderOpen size={17} />
+                          </button>
+                          <button type="button" aria-label="选择文件" title="选择文件" onClick={() => void selectPath(index, "file")}>
+                            <FileText size={17} />
+                          </button>
+                        </>
+                      ) : <FolderOpen size={17} />}
+                      <input
+                        aria-label={`知识路径 ${index + 1}`}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" && !e.nativeEvent.isComposing)
+                            e.preventDefault();
+                        }}
+                        value={path}
+                        onChange={(e) =>
+                          patch(
+                            "directories",
+                            value.directories.map((v, i) =>
+                              i === index ? e.target.value : v,
+                            ),
+                          )
+                        }
+                        placeholder="输入文件或文件夹路径，例如 /knowledge/product-docs"
+                      />
+                      <button
+                        type="button"
+                        aria-label={`移除知识路径 ${index + 1}`}
+                        onClick={() =>
+                          patch(
+                            "directories",
+                            value.directories.filter((_, i) => i !== index),
+                          )
+                        }
+                      >
+                        <X size={15} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="wsd-add-directory"
+                  onClick={() => patch("directories", [...value.directories, ""])}
+                >
+                  <Plus size={15} />
+                  添加知识路径
+                </button>
+              </div>
             </section>
           </fieldset>
           {error && (

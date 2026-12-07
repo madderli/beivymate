@@ -155,7 +155,7 @@
   background: #f8faf5;
   border: 1px solid #e7ecdf;
   border-radius: 8px;
-  margin: 13px 0 10px;
+  margin: var(--card-section-gap) 0;
   display: flex;
   gap: 7px;
   flex-wrap: wrap;

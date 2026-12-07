@@ -2,6 +2,7 @@ import {
   statusLabels,
   type Board,
   type Session,
+  type LoginRole,
   type Artifact,
   type Message,
 } from "./model";
@@ -107,11 +108,11 @@ function board(v: Board): Board {
 const key = (id: string) => encodeURIComponent(id);
 export const api = {
   session: async () => session(await request<Session>("/session")),
-  login: async (username: string, password: string) =>
+  login: async (username: string, password: string, role?: LoginRole) =>
     session(
       await request<Session>("/session", {
         method: "POST",
-        body: JSON.stringify({ username, password, role: "tester" }),
+        body: JSON.stringify({ username, password, role }),
       }),
     ),
   logout: async () => {
@@ -126,7 +127,7 @@ export const api = {
       headers: { "Idempotency-Key": idempotencyKey },
     }),
   saveWorkspace: (body: object, id?: string) =>
-    request("/workspaces" + (id ? "/" + key(id) : ""), {
+    request<{ id: string; inaccessiblePaths: string[] }>("/workspaces" + (id ? "/" + key(id) : ""), {
       method: id ? "PATCH" : "POST",
       body: JSON.stringify(body),
     }),
@@ -135,10 +136,11 @@ export const api = {
     action: string,
     revision: string,
     idempotencyKey: string,
+    reason?: string,
   ) =>
     request(`/tasks/${key(id)}/actions`, {
       method: "POST",
-      body: JSON.stringify({ action, expectedRevision: revision }),
+      body: JSON.stringify({ action, expectedRevision: revision, reason }),
       headers: { "Idempotency-Key": idempotencyKey },
     }),
   artifact: (task: string, step: string, runId?: string) =>

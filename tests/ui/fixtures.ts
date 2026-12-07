@@ -1,6 +1,7 @@
 import type { Board, Session } from "../../src/frontend/src/model";
 export const session: Session = {
   authenticated: true,
+  role: "tester",
   user: { id: "user-test", name: "林晓" },
   csrfToken: "test-csrf",
   capabilities: [

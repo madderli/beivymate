@@ -282,7 +282,7 @@
   justify-content: space-between;
   border-top: 1px solid #edf0e8;
   margin-top: 18px;
-  padding-top: 10px;
+  padding-top: var(--card-footer-padding);
   gap: 6px;
 }
 .sc-card footer > button {

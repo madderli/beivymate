@@ -131,6 +131,7 @@ export function RunPanel({
           disabled={
             busy ||
             live ||
+            !!task.closedAt ||
             task.status === "paused" ||
             task.status === "completed" ||
             !!task.configurationIssue

@@ -3,11 +3,13 @@ import {
   ArrowUpRight,
   FolderOpen,
   GitBranch,
+  ListTodo,
   LockKeyhole,
   Pause,
   Play,
   Settings2,
   Star,
+  SquareCheck,
 } from "lucide-react";
 import "./workspace-card.css";
 export type WorkspaceCardData = {
@@ -24,6 +26,7 @@ export function WorkspaceCard({
   edit,
   toggle,
   open,
+  viewKnowledge,
   canManage = true,
   busy = false,
   editLabel,
@@ -32,6 +35,7 @@ export function WorkspaceCard({
   edit: () => void;
   toggle: () => void;
   open: () => void;
+  viewKnowledge?: () => void;
   canManage?: boolean;
   busy?: boolean;
   editLabel?: string;
@@ -110,15 +114,17 @@ export function WorkspaceCard({
       </div>
       <div className="wcd-task-summary">
         <div>
+          <ListTodo size={12} aria-hidden="true" />
           <span>未关闭任务</span>
           <strong>{w.pending.length}</strong>
         </div>
         <div>
+          <SquareCheck size={12} aria-hidden="true" />
           <span>独立任务</span>
           <b>{w.pending.length - related}</b>
         </div>
         <div>
-          <GitBranch size={12} />
+          <GitBranch size={12} aria-hidden="true" />
           <span>关联任务</span>
           <b>{related}</b>
         </div>
@@ -131,7 +137,7 @@ export function WorkspaceCard({
               任务关闭后可编辑、停用
             </>
           ) : (
-            "全部任务已关闭，可编辑或调整状态"
+            "全部任务已关闭，可以编辑和停用。"
           )}
         </span>
       </div>
@@ -159,6 +165,12 @@ export function WorkspaceCard({
           {w.enabled ? <Pause size={14} /> : <Play size={14} />}
           {w.enabled ? "停用" : "启用"}
         </button>
+        {viewKnowledge && (
+          <button onClick={viewKnowledge}>
+            <FolderOpen size={14} aria-hidden="true" />
+            查看知识
+          </button>
+        )}
         <button className="wcd-open" onClick={open}>
           打开
           <ArrowUpRight size={15} />

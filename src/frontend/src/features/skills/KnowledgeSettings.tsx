@@ -20,9 +20,9 @@ type Access = {
   revision: number;
   accessible: boolean | null;
   message: string;
-  checkedAt?: string;
+  checkedAt?: string | null;
   failures: { path: string; message: string }[];
-  results: { path: string; accessible: boolean }[];
+  results: { path: string; accessible: boolean; message?: string | null; checkedAt?: string }[];
 };
 const pathsFor = (source: Source) => [
   { kind: source.kind, storage: source.storage, path: source.path },
@@ -71,23 +71,30 @@ type Reference = { id: string; name: string; path: string };
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : "操作失败，请重试。";
 
-function KnowledgePaths({ paths, failures }: {
+function KnowledgePaths({ paths, results }: {
   paths: SourcePath[];
-  failures?: Access["failures"];
+  results: Access["results"];
 }) {
-  const errors = new Map(failures?.map(({ path, message }) => [path, message]));
+  const checks = new Map(results.map((check) => [check.path, check]));
   return (
     <ul className="ks-path-list">
       {paths.map(({ kind, path, storage }) => {
         const Icon = kind === "directory" ? Folder : FileText;
         const name = path.split(/[\\/]/).filter(Boolean).at(-1) || path;
+        const check = checks.get(path);
         return (
           <li key={path}>
             <span className="ks-path-icon"><Icon size={17} aria-hidden="true" /></span>
             <div>
               <strong>{name}</strong>
               <div className="ks-path">{path}</div>
-              {errors.has(path) && <div className="ks-error">{errors.get(path)}</div>}
+              <small>
+                <span className={check?.accessible === false ? "ks-error" : undefined}>
+                  {check ? check.accessible ? "可访问" : "不可访问" : "待验证"}
+                  {check?.message ? ` · ${check.message}` : ""}
+                </span>
+                {check?.checkedAt && <> · <time dateTime={check.checkedAt}>{formatModifiedTime(check.checkedAt)}</time></>}
+              </small>
             </div>
             <small>{storage === "shared" ? "共享存储" : "本机存储"}</small>
           </li>
@@ -137,10 +144,9 @@ export default function KnowledgeSettings() {
     setChecking((old) => ({ ...old, [source.id]: true }));
     try {
       const result = await request<Access>(`/knowledge-sources/${source.id}/access`, { method: "POST" });
-      const checkedAt = new Date().toISOString();
       setItems((old) => old.map((item) =>
         item.id === source.id && item.revision === result.revision
-          ? { ...item, access: { ...result, checkedAt } }
+          ? { ...item, access: result }
           : item,
       ));
     } catch (error) {
@@ -166,17 +172,20 @@ export default function KnowledgeSettings() {
       .join(" ").toLowerCase().includes(query.trim().toLowerCase()),
   );
 
-  async function save(draft: KnowledgeDraft) {
+  async function save(draft: KnowledgeDraft, confirmRemoval: boolean) {
     const id = editor && editor !== "new" ? editor.id : undefined;
     const { name, revision, groups, paths: [first, ...additional] } = draft;
-    const value = await request<Source>("/knowledge-sources" + (id ? "/" + id : ""), {
+    const value = await request<Source>("/knowledge-sources" + (id ? "/" + id : "") +
+      (confirmRemoval ? "?confirm_removal=true" : ""), {
       method: id ? "PUT" : "POST",
       body: JSON.stringify(groups.length ? { name, revision, groups } : { name, revision, ...first, additional }),
     });
     setItems((old) => [value, ...old.filter((source) => source.id !== value.id)]);
     setAccessErrors((old) => ({ ...old, [value.id]: "" }));
     setEditor(undefined);
-    setFeedback("知识库已保存。");
+    setFeedback(value.access.failures.length
+      ? `知识库已保存。${value.access.failures.length} 条路径不可访问，可在查看资料中查看原因。`
+      : "知识库已保存。");
   }
 
   function openReferences(source: Source) {
@@ -266,7 +275,7 @@ export default function KnowledgeSettings() {
               const Icon = grouped ? Folders : Folder;
               const paths = pathsFor(source);
               const { label: status, summary } = statusFor(source);
-              const preview = grouped ? source.groups.map(({ name }) => name).join("、") : source.path;
+              const preview = grouped ? source.groups.map(({ name }) => name).join("｜") : source.path;
               return (
                 <article className="sc-card ks-card" key={source.id}>
                   <header className="sc-card-head ks-card-heading">
@@ -351,9 +360,9 @@ export default function KnowledgeSettings() {
                   <strong>{name}</strong>
                   <small>{pathStatus(paths, viewing.access)}</small>
                 </div>
-                <KnowledgePaths paths={paths} failures={viewing.access.failures} />
+                <KnowledgePaths paths={paths} results={viewing.access.results} />
               </section>
-            )) : <KnowledgePaths paths={pathsFor(viewing)} failures={viewing.access.failures} />}
+            )) : <KnowledgePaths paths={pathsFor(viewing)} results={viewing.access.results} />}
           </div>
           <footer className="mr-footer">
             <button onClick={() => setViewingId(undefined)}>关闭</button>

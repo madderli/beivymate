@@ -348,49 +348,6 @@
   overflow-wrap: anywhere;
   user-select: all;
 }
-.oa-role-list {
-  display: grid;
-  gap: 12px;
-  margin-top: 30px;
-}
-.oa-auth .oa-role {
-  display: grid;
-  grid-template-columns: 28px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px;
-  padding: 0 20px;
-  min-height: 76px;
-  width: 100%;
-  border: 1px solid #e8e6df;
-  border-radius: 16px;
-  background: white;
-  color: var(--oa-ink);
-  text-align: left;
-  box-shadow: none;
-  cursor: pointer;
-}
-.oa-auth .oa-role.selected {
-  border-color: var(--oa-pine);
-  color: #3f674f;
-  background: #f2f7f3;
-  box-shadow: 0 8px 22px #2e6b4e0f;
-}
-.oa-auth .oa-role span {
-  font-size: 15px;
-}
-.oa-auth .oa-role:disabled {
-  opacity: 1;
-  cursor: not-allowed;
-  color: #9aa39d;
-  background: #f6f6f3;
-}
-.oa-auth .oa-role small {
-  font-size: 11px;
-  color: #9aa39d;
-}
-.oa-role-actions {
-  margin-top: 26px;
-}
 @media (min-width: 900px) and (max-width: 1100px) {
   .oa-brand-panel {
     flex-basis: 44%;
@@ -488,9 +445,5 @@
   .oa-card {
     padding: 24px 20px;
     border-radius: 18px;
-  }
-  .oa-auth .oa-role {
-    padding: 0 15px;
-    gap: 10px;
   }
 }

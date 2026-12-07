@@ -239,16 +239,17 @@ class RunService:
             if not history:
                 continue
             latest = history[0]
+            actions = ['close'] if not task.get('closedAt') and all(r['status'] in TERMINAL for r in history) else []
             try:
                 state = Checkpoint.load(self.path(latest['id']))
             except (OSError, ValueError):
-                task.update(runId=latest['id'], status='uncertain', allowedActions=[],
+                task.update(runId=latest['id'], status='uncertain', allowedActions=actions,
                             configurationIssue='运行检查点不可读取，请查看运行记录并核实')
                 continue
             task['runId'] = latest['id']
             task['runs'] = [{'id': r['id'], 'status': mapping[r['status']], 'startedAt': r['created']} for r in history]
             task['status'] = mapping[latest['status']]
-            task['allowedActions'] = []
+            task['allowedActions'] = actions
             task['steps'] = [
                 {'id': step.id, 'name': step.skill, 'skill': step.skill,
                  'status': 'completed' if i < state.index else mapping[latest['status']] if i == state.index else 'pending',

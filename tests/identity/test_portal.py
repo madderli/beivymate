@@ -66,6 +66,52 @@ def test_origin_csrf_role_and_secret_redaction(portal):
     assert client.get('/api/v1/session',headers={'host':'evil.example'}).status_code == 400
 
 
+def test_account_can_bind_multiple_roles_but_session_uses_only_the_selected_role(portal):
+    client, _, path = portal
+    initialize(client)
+    route = '/api/v1/session'
+    credentials = {'username': 'tester', 'password': PASSWORD}
+    assert client.post(route, json={**credentials, 'role': 'product'}).status_code == 422
+    tester_csrf = login(client)
+    tester = client.get(route).json()
+    bound = client.put('/api/v1/account/roles', headers=tester_csrf, json={'roles': ['tester', 'product']})
+    assert bound.status_code == 200, bound.text
+    assert bound.json()['role'] == 'tester'
+    assert client.delete(route, headers=tester_csrf).status_code == 200
+    assert [role['id'] for role in client.get(route).json()['loginRoles']] == ['tester', 'product']
+    assert client.post(route, json=credentials).status_code == 422
+    assert client.post(route, json={**credentials, 'role': ['tester', 'product']}).status_code == 422
+
+    response = client.post(route, json={**credentials, 'role': 'product'})
+    assert response.status_code == 200, response.text
+    product = response.json()
+    assert product['user']['id'] == tester['user']['id']
+    assert product['role'] == 'product' and product['roleName'] == '产品经理'
+    assert 'task.execute' not in product['capabilities']
+    product_csrf = {'x-csrf-token': product['csrfToken']}
+    assert client.post('/api/v1/tasks/unknown/runs', headers=product_csrf, json={}).status_code == 403
+    assert client.get('/api/v1/workflow-center').json()['role'] == 'product'
+    assert IdentityService(path / 'identity.sqlite3', 'unused').session(client.cookies.get(COOKIE))['role'] == 'product'
+    assert client.put('/api/v1/account/roles', headers=product_csrf, json={'roles': ['tester']}).status_code == 409
+    assert client.put('/api/v1/account/roles', headers=product_csrf, json={'roles': ['product']}).status_code == 200
+    assert client.post(route, json={**credentials, 'role': 'tester'}).status_code == 422
+
+
+def test_legacy_account_and_session_keep_the_tester_role_after_upgrade(tmp_path):
+    path = tmp_path / 'identity.sqlite3'
+    old = IdentityService(path, 'setup')
+    old.initialize('tester', PASSWORD, '测试人员', 'setup')
+    token = old.login('tester', PASSWORD)
+    previous = old.session(token)
+    with old.db() as db:
+        db.execute('DROP TABLE account_role')
+        db.execute('ALTER TABLE session DROP COLUMN role')
+    migrated = IdentityService(path, 'setup').session(token)
+    assert migrated['role'] == 'tester'
+    assert migrated['user'] == previous['user']
+    assert migrated['csrfToken'] == previous['csrfToken']
+
+
 def test_recovery_rotates_code_and_invalidates_sessions(portal):
     client, _, _ = portal
     code = initialize(client)

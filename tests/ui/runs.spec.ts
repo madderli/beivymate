@@ -18,7 +18,6 @@ test("offline browser to real Worker: frozen run, review, artifacts and durable 
   await page.getByLabel("用户名", { exact: true }).fill("m04@example.com");
   await page.getByLabel("密码", { exact: true }).fill("Secure-Password-123!");
   await page.getByRole("button", { name: "登录", exact: true }).click();
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   await page
     .getByRole("button", { name: "工作流（Workflow）", exact: true })
     .click();
@@ -82,7 +81,6 @@ test("offline browser to real Worker: frozen run, review, artifacts and durable 
     "支付离线运行验收",
   );
   await page.reload();
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   await expect(
     panel.getByRole("heading", { name: "等待结果确认" }),
   ).toBeVisible();

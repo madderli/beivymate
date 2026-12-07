@@ -32,7 +32,7 @@
   padding-inline: 0;
 }
 .knowledge-settings .ks-card > .ks-card-preview-line {
-  margin-block: 8px;
+  margin-block: calc(var(--card-section-gap) - 7px);
 }
 .knowledge-settings .ks-card > :is(.sc-card-tags, .ks-card-metrics) {
   min-height: 20px;
@@ -48,7 +48,7 @@
 .ks-card footer {
   margin-top: auto;
   align-items: center;
-  padding-block: 8px 0;
+  padding-block: var(--card-footer-padding) 0;
 }
 .ks-card footer button:last-child {
   margin-left: auto;
@@ -326,4 +326,23 @@
 }
 .ks-card-metrics .ks-reference-names {
   min-width: 0;
+}
+
+.workspace-knowledge-paths > li {
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+}
+.workspace-knowledge-paths .workspace-knowledge-path {
+  min-width: 0;
+}
+.workspace-knowledge-paths .workspace-knowledge-result {
+  min-width: 7em;
+  display: grid;
+  gap: 3px;
+  text-align: right;
+}
+.workspace-knowledge-paths .workspace-knowledge-reason,
+.workspace-knowledge-paths .workspace-knowledge-result time {
+  color: #78847d;
 }

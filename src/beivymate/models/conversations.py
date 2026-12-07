@@ -30,7 +30,7 @@ class Conversations:
             db.execute('BEGIN IMMEDIATE')
             yield db
 
-    def context(self,owner,context):
+    def context(self,owner,context,*,write=False):
         if context=='global':
             return '普通工作协助；没有指定任务，不声称已创建或修改任务。'
         board=self.portal.board(owner)
@@ -45,6 +45,8 @@ class Conversations:
             value=None
         if value is None:
             raise IdentityError('对话所属任务或工作区不存在',404)
+        if write and prefix == 'task' and value.get('closedAt'):
+            raise IdentityError('任务已关闭，对话仅可查看。', 409)
         return json.dumps({k:value.get(k) for k in ('id','name','title','description','status','closedAt','paused')},ensure_ascii=False)
 
     def messages(self,owner,context):
@@ -53,7 +55,7 @@ class Conversations:
             return [dict(r) for r in db.execute('SELECT id,role,text,model FROM message WHERE owner=? AND context=? ORDER BY rowid',(owner,context))]
 
     def selection(self,owner,context,model=None,save=False):
-        self.context(owner,context)
+        self.context(owner,context,write=save)
         if save:
             if not isinstance(model,str):
                 raise ValueError('模型选择无效')
@@ -73,7 +75,7 @@ class Conversations:
             raise ValueError('消息不能为空或超过 20000 字')
         if body.get('model') is not None and not isinstance(body.get('model'),str):
             raise ValueError('模型选择无效')
-        live=self.context(owner,context)
+        live=self.context(owner,context,write=True)
         selection=body.get('model') if body.get('model') is not None else self.selection(owner,context)['model']
         import hashlib
         signature=hashlib.sha256(json.dumps([context,text,selection],ensure_ascii=False).encode()).hexdigest()

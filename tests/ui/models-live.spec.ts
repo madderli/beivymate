@@ -17,7 +17,6 @@ test("real model management, HTTP calls, inheritance, chat and frozen skill run"
   await page.getByLabel("用户名", { exact: true }).fill("models@example.com");
   await page.getByLabel("密码", { exact: true }).fill("Secure-Password-123!");
   await page.getByRole("button", { name: "登录", exact: true }).click();
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await page
     .getByRole("dialog")
@@ -395,7 +394,7 @@ test("real model management, HTTP calls, inheritance, chat and frozen skill run"
   await dialog.getByLabel("工作区名称", { exact: true }).fill("医院系统");
   await dialog.getByRole("button", { name: "创建工作区", exact: true }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByLabel("对话模型", { exact: true })).toContainText(
+  await expect(page.getByLabel("模型", { exact: true })).toContainText(
     "fixture-a",
   );
   await page.getByLabel("发送给 Ivy", { exact: true }).fill("你好");
@@ -466,9 +465,8 @@ test("real model management, HTTP calls, inheritance, chat and frozen skill run"
   const detail = await (await page.request.get(`/api/v1/runs/${runId}`)).json();
   expect(Object.values(detail.models)).toContain("fixture-a");
   await page.reload();
-  await page.getByRole("button", { name: "进入 Agent" }).click();
-  await expect(page.getByLabel("对话模型", { exact: true })).toContainText(
-    "跟随默认：fixture-b",
+  await expect(page.getByLabel("模型", { exact: true })).toContainText(
+    "默认：fixture-b",
   );
   await page.getByLabel("发送给 Ivy", { exact: true }).fill("再问一次");
   await page.getByRole("button", { name: "发送消息", exact: true }).click();
@@ -476,7 +474,7 @@ test("real model management, HTTP calls, inheritance, chat and frozen skill run"
     page.getByText("HTTP 模型回复：fixture-b", { exact: true }),
   ).toBeVisible();
   await page
-    .getByLabel("对话模型", { exact: true })
+    .getByLabel("模型", { exact: true })
     .selectOption(
       catalog.models.find(
         (m: { identifier: string }) => m.identifier === "fixture-a",
@@ -534,7 +532,6 @@ test("real model management, HTTP calls, inheritance, chat and frozen skill run"
     ),
   );
   await page.reload();
-  await page.getByRole("button", { name: "进入 Agent" }).click();
   await page.getByRole("button", { name: "设置", exact: true }).click();
   await page
     .getByRole("dialog")

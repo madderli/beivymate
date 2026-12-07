@@ -1,5 +1,5 @@
 """Local planning repository. SQLite lifecycle/attachments, editable Markdown drafts."""
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -12,6 +12,7 @@ import uuid
 
 from pydantic import ValidationError
 from beivymate.configuration.loader import load_workflow_definition
+from beivymate.foundation.path_access import check_path
 from beivymate.markdown.metadata import parse_markdown
 from beivymate.identity.service import IdentityError
 from beivymate.portal.models import WorkspaceDraft, TaskDraft
@@ -26,6 +27,14 @@ MAX_FILE = 20 * 1024 * 1024
 
 def sha(value: bytes) -> str:
     return hashlib.sha256(value).hexdigest()
+
+
+def add_path_checks(option, entries, checks, verification=None):
+    kinds = {entry['path']: entry['kind'] for entry in entries}
+    option['paths'] = list(kinds)
+    option['checks'] = {path: checks[path] for path in option['paths'] if path in checks}
+    if verification:
+        option.update(verification, kinds=kinds)
 
 
 def encode(draft):
@@ -65,6 +74,7 @@ class PortalService:
                     id TEXT PRIMARY KEY, group_id TEXT NOT NULL, name TEXT NOT NULL, data BLOB NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS workspace_preference (owner TEXT PRIMARY KEY, workspace TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS workspace_path_access (workspace TEXT PRIMARY KEY, checked TEXT NOT NULL);
                 CREATE TABLE IF NOT EXISTS task_lifecycle (task TEXT PRIMARY KEY, closed_at TEXT);
                 CREATE TABLE IF NOT EXISTS resource_reference (
                     task TEXT NOT NULL, kind TEXT NOT NULL, resource TEXT NOT NULL,
@@ -283,6 +293,9 @@ class PortalService:
     def close_task(self, owner, identity, body, key):
         if not key or len(key) > 160:
             raise IdentityError('关闭操作缺少幂等标识', 422)
+        reason = body.get('reason', '')
+        if not isinstance(reason, str) or len(reason) > 500 or any(c in reason for c in '\r\n'):
+            raise IdentityError('关闭说明须为 500 字以内的单行文字。', 422)
         # Same lock order as RunService.create: runs database, then portal database.
         from contextlib import nullcontext
         running = getattr(self, 'runs', None)
@@ -304,11 +317,14 @@ class PortalService:
                     return json.loads(previous['result'])
                 if body.get('expectedRevision') != revision:
                     raise IdentityError('任务状态已变化，请重新加载', 409)
+                if db.execute('SELECT 1 FROM task_lifecycle WHERE task=? AND closed_at IS NOT NULL',
+                              (identity,)).fetchone():
+                    raise IdentityError('任务已关闭。', 409)
                 self._record_references(db, identity, draft.workflow)
                 db.execute('UPDATE task_lifecycle SET closed_at=COALESCE(closed_at,?) WHERE task=?',
                            (datetime.now(timezone.utc).isoformat(),identity))
                 db.execute('UPDATE entity SET version=version+1 WHERE id=?', (identity,))
-                self._event(db, identity, owner, '关闭任务（保留历史）')
+                self._event(db, identity, owner, '关闭任务（保留历史）' + (f' · {reason.strip()}' if reason.strip() else ''))
                 result = {'id':identity, 'closed':True}
                 db.execute('INSERT INTO request VALUES (?,?,?,?)', (owner,command,signature,json.dumps(result)))
                 return result
@@ -344,7 +360,10 @@ class PortalService:
             flow = next((f for f in flows if f['id'] == draft.workflow), None)
             data['closedAt'] = (db.execute('SELECT closed_at FROM task_lifecycle WHERE task=?', (row['id'],)).fetchone() or [None])[0]
             data.update(createdAt=db.execute('SELECT MIN(at) FROM activity WHERE entity=?', (row['id'],)).fetchone()[0], group=row['group_id'], main=bool(row['main']), status=row['status'],
-                allowedActions=['resume' if row['status'] == 'paused' else 'pause'],
+                allowedActions=[] if data['closedAt'] else [
+                    *(['resume'] if row['status'] == 'paused' else ['pause'] if row['status'] == 'pending' else []),
+                    'close',
+                ],
                 steps=[dict(s, status='pending', detail='尚未开始执行') for s in (flow['steps'] if flow else [])],
                 attachments=[{'id': a['id'], 'name': a['name'], 'size': a['size']} for a in db.execute(
                     'SELECT id,name,length(data) size FROM attachment WHERE group_id=? ORDER BY id', (row['group_id'],))],
@@ -363,17 +382,115 @@ class PortalService:
             """, (task, owner, owner)).fetchone()
             return row[0] if row else None
 
-    def workspace_knowledge(self, owner, ids=None):
+    def workspace_knowledge(self, owner, ids=None, *, include_paths=False, verification=False):
         database = self.root / 'knowledge-sources.sqlite3'
         if not database.exists():
             return []
-        from contextlib import closing
         with closing(sqlite3.connect(database)) as connection:
+            columns = 'id, name, groups, path, kind, additional, checked, revision' if include_paths else 'id, name, groups'
             rows = connection.execute(
-                'SELECT id, name FROM source WHERE owner=? ORDER BY name, id', (owner,)
+                f'SELECT {columns} FROM source WHERE owner=? ORDER BY name, id', (owner,)
             )
-            return [{'id': identity, 'name': name} for identity, name in rows
-                    if ids is None or identity in ids]
+            roots = []
+            options = {}
+            for identity, name, encoded, *paths in rows:
+                root = {'id': identity, 'name': name}
+                options[identity] = root.copy()
+                groups = json.loads(encoded)
+                if include_paths:
+                    path, kind, additional, checked, revision = paths
+                    checks = json.loads(checked)
+                    entries = [{'path': path, 'kind': kind}, *json.loads(additional)]
+                    metadata = {'library': identity, 'revision': revision} if verification else None
+                    add_path_checks(options[identity], entries, checks, metadata)
+                if groups:
+                    root['children'] = []
+                for group in groups:
+                    branch = {'id': group['id'], 'name': group['name']}
+                    if group['children'] and group['paths']:
+                        branch['hasOwnPaths'] = True
+                    root['children'].append(branch)
+                    group_option = {'id': group['id'], 'name': f"{name} / {group['name']}"}
+                    options[group['id']] = group_option
+                    if include_paths:
+                        add_path_checks(group_option, (entry for node in [group, *group['children']]
+                                                       for entry in node['paths']), checks, metadata)
+                    if group['children']:
+                        branch['children'] = []
+                    for child in group['children']:
+                        branch['children'].append({'id': child['id'], 'name': child['name']})
+                        child_option = {'id': child['id'], 'name': f"{name} / {group['name']} / {child['name']}"}
+                        options[child['id']] = child_option
+                        if include_paths:
+                            add_path_checks(child_option, child['paths'], checks, metadata)
+                roots.append(root)
+            return roots if ids is None else [options[identity] for identity in ids if identity in options]
+
+    @staticmethod
+    def _workspace_path_checks(db, identity):
+        row = db.execute('SELECT checked FROM workspace_path_access WHERE workspace=?', (identity,)).fetchone()
+        return json.loads(row['checked']) if row else {}
+
+    @staticmethod
+    def _save_workspace_path_checks(db, identity, checks):
+        db.execute('INSERT INTO workspace_path_access VALUES (?, ?) ON CONFLICT(workspace) '
+                   'DO UPDATE SET checked=excluded.checked', (identity, json.dumps(checks, ensure_ascii=False)))
+
+    def workspace_knowledge_details(self, owner, identity):
+        with self.db() as db:
+            workspace, _ = self._read(self._row(db, owner, identity, 'workspace'))
+            checks = self._workspace_path_checks(db, identity)
+            sources = self.workspace_knowledge(owner, workspace.knowledgeSourceIds, include_paths=True)
+        return {
+            'sources': sources,
+            'supplementalPaths': workspace.knowledgeDirectories,
+            'supplementalChecks': {path: checks[path] for path in workspace.knowledgeDirectories if path in checks},
+            'missingCount': len(workspace.knowledgeSourceIds) - len(sources),
+        }
+
+    def check_workspace_knowledge(self, owner, identity):
+        with self.db() as db:
+            row = self._row(db, owner, identity, 'workspace')
+            workspace, revision = self._read(row)
+            checks_before = self._workspace_path_checks(db, identity)
+            sources = self.workspace_knowledge(owner, workspace.knowledgeSourceIds,
+                                               include_paths=True, verification=True)
+        libraries = {}
+        for source in sources:
+            library = libraries.setdefault(source['library'], {
+                'revision': source['revision'], 'kinds': {}, 'before': {},
+            })
+            library['kinds'].update(source['kinds'])
+            library['before'].update(source['checks'])
+        library_checks = {
+            key: {path: check_path(path, kind) for path, kind in library['kinds'].items()}
+            for key, library in libraries.items()
+        }
+        checks = {path: check_path(path) for path in workspace.knowledgeDirectories}
+        with self.db() as db:
+            current = self._row(db, owner, identity, 'workspace')
+            if (self._read(current)[1] != revision
+                    or self._workspace_path_checks(db, identity) != checks_before):
+                raise IdentityError('工作空间或验证结果已更新，请再次验证。', 409)
+            if libraries:
+                db.execute('ATTACH DATABASE ? AS knowledge', (str(self.root / 'knowledge-sources.sqlite3'),))
+                self._save_library_path_checks(db, owner, libraries, library_checks)
+            self._save_workspace_path_checks(db, identity, checks)
+        return self.workspace_knowledge_details(owner, identity)
+
+    @staticmethod
+    def _save_library_path_checks(db, owner, libraries, results):
+        for identity, library in libraries.items():
+            row = db.execute('SELECT revision, checked FROM knowledge.source WHERE owner=? AND id=?',
+                             (owner, identity)).fetchone()
+            if row is None or row['revision'] != library['revision']:
+                raise IdentityError('知识库配置已更新，请再次验证。', 409)
+            current = json.loads(row['checked'])
+            if any(current.get(path) != library['before'].get(path) for path in results[identity]):
+                raise IdentityError('知识库验证结果已更新，请再次验证。', 409)
+            current.update(results[identity])
+            db.execute('UPDATE knowledge.source SET checked=? WHERE owner=? AND id=?',
+                       (json.dumps(current, ensure_ascii=False), owner, identity))
 
     def board(self, owner):
         flows = self.workflows()
@@ -397,15 +514,32 @@ class PortalService:
             raise IdentityError('工作空间状态无效。', 422)
         if isinstance(body.get('description'), str):
             body['subtitle'] = body['description'].splitlines()[0][:2000] if body['description'] else ''
-        if 'knowledgeDirectories' in body and isinstance(body['knowledgeDirectories'], list):
-            body['knowledge'] = next(iter(body['knowledgeDirectories']), '')
-            if any(not isinstance(path, str) or not Path(path.strip()).is_absolute() for path in body['knowledgeDirectories']):
+        fresh_checks = {}
+        if 'knowledgeDirectories' in body:
+            try:
+                paths = WorkspaceDraft.clean_entries(body['knowledgeDirectories'])
+            except ValueError as exc:
+                raise IdentityError(str(exc), 422) from exc
+            if len(paths) > 100 or any(len(path) > 2000 for path in paths):
+                raise IdentityError('最多可添加 100 条补充知识路径，每条路径最多 2000 个字符。', 422)
+            if any(not Path(path).is_absolute() for path in paths):
                 raise IdentityError('请填写文件或文件夹的绝对路径。', 422)
+            existing_paths = []
+            if id:
+                with self.db() as db:
+                    old, revision = self._read(self._row(db, owner, id, 'workspace'))
+                    if expected != revision:
+                        raise IdentityError('工作空间已被修改，请重新加载后核对再保存。', 409)
+                    existing_paths = old.knowledgeDirectories
+            body['knowledgeDirectories'] = paths
+            body['knowledge'] = next(iter(paths), '')
+            fresh_checks = {path: check_path(path) for path in paths if path not in existing_paths}
         with self.db() as db:
             rows = db.execute("SELECT * FROM entity WHERE owner=? AND kind='workspace' AND deleted=0 ORDER BY rowid", (owner,)).fetchall()
             enabled = [row['id'] for row in rows if row['status'] == 'active']
             pref = db.execute('SELECT workspace FROM workspace_preference WHERE owner=?', (owner,)).fetchone()
             default = pref['workspace'] if pref and pref['workspace'] in enabled else next(iter(enabled), None)
+            previous_ids = []
             if id:
                 row = self._row(db, owner, id, 'workspace')
                 old, revision = self._read(row)
@@ -423,6 +557,7 @@ class PortalService:
                     if pending:
                         raise IdentityError('工作空间还有未关闭任务，关闭后才能编辑或停用。', 409)
                 value = WorkspaceDraft.model_validate({**old.model_dump(), **body})
+                previous_ids = old.knowledgeSourceIds
                 state = row['status'] if paused is None else 'paused' if paused else 'active'
                 if paused and default == id:
                     choices = set(enabled) - {id}
@@ -445,8 +580,15 @@ class PortalService:
                 self._write(db, {'id': id, 'kind': 'workspace'}, value, create=True)
                 db.execute("INSERT INTO entity(id,kind,owner,status) VALUES (?, 'workspace', ?, 'active')", (id, owner))
             ids = value.knowledgeSourceIds
-            if len(set(ids)) != len(ids) or len(self.workspace_knowledge(owner, ids)) != len(ids):
-                raise IdentityError('知识来源不存在或重复，请重新选择。', 422)
+            if ids != previous_ids:
+                added_ids = [key for key in ids if key not in previous_ids]
+                if len(set(ids)) != len(ids) or len(self.workspace_knowledge(owner, added_ids)) != len(added_ids):
+                    raise IdentityError('新选的知识来源不存在或重复，请重新选择。', 422)
+            if 'knowledgeDirectories' in body:
+                checks = {**self._workspace_path_checks(db, id), **fresh_checks}
+                self._save_workspace_path_checks(db, id, {
+                    path: checks[path] for path in value.knowledgeDirectories if path in checks
+                })
             if make_default and state != 'active':
                 raise IdentityError('只有已启用的工作空间可以设为默认。', 422)
             if state == 'active' and (make_default or default is None):
@@ -456,7 +598,7 @@ class PortalService:
             else:
                 db.execute('DELETE FROM workspace_preference WHERE owner=?', (owner,))
             self._event(db, id, owner, '工作空间配置或启用状态已更新')
-        return {'id': id}
+        return {'id': id, 'inaccessiblePaths': [path for path, result in fresh_checks.items() if not result['accessible']]}
 
     def create_task(self, owner, body, files, key):
         if not key or len(key) > 160:

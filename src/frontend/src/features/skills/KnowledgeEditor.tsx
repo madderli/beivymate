@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { FileText, FolderOpen, LoaderCircle, Plus, X } from "lucide-react";
-import { request } from "../../api";
+import { ApiError, request } from "../../api";
 import { Dialog } from "../../components";
 import { RequiredMark } from "../../RequiredMark";
 
@@ -9,7 +9,7 @@ export type SourcePath = {
   storage: "local" | "shared";
   path: string;
 };
-export type KnowledgeSubgroup = { name: string; paths: SourcePath[] };
+export type KnowledgeSubgroup = { id?: string; name: string; paths: SourcePath[] };
 export type KnowledgeGroup = KnowledgeSubgroup & { children: KnowledgeSubgroup[] };
 export type KnowledgeDraft = {
   name: string;
@@ -131,7 +131,7 @@ export default function KnowledgeEditor({ initial, id, onClose, onSave }: {
   initial?: KnowledgeDraft;
   id?: string;
   onClose: () => void;
-  onSave: (draft: KnowledgeDraft) => Promise<void>;
+  onSave: (draft: KnowledgeDraft, confirmRemoval: boolean) => Promise<void>;
 }) {
   const [name, setName] = useState(initial?.name ?? "");
   const [paths, setPaths] = useState(initial?.paths.length ? initial.paths : [blankPath]);
@@ -140,6 +140,7 @@ export default function KnowledgeEditor({ initial, id, onClose, onSave }: {
   const [saving, setSaving] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [error, setError] = useState("");
+  const [removalWarning, setRemovalWarning] = useState("");
   const busy = saving || selecting;
   const close = () => { if (!busy) onClose(); };
 
@@ -159,7 +160,7 @@ export default function KnowledgeEditor({ initial, id, onClose, onSave }: {
     }
   };
 
-  async function submit() {
+  async function submit(confirmRemoval = false) {
     if (busy) return;
     if (!name.trim()) {
       setError("请填写知识库名称。");
@@ -176,11 +177,13 @@ export default function KnowledgeEditor({ initial, id, onClose, onSave }: {
       return;
     }
     setError("");
+    setRemovalWarning("");
     setSaving(true);
     try {
-      await onSave({ name, paths: grouped ? [] : paths, groups: grouped ? groups : [], revision: initial?.revision });
+      await onSave({ name, paths: grouped ? [] : paths, groups: grouped ? groups : [], revision: initial?.revision }, confirmRemoval);
     } catch (error) {
-      setError(error instanceof Error ? error.message : "保存失败，请重试。");
+      if (error instanceof ApiError && error.status === 412) setRemovalWarning(error.message);
+      else setError(error instanceof Error ? error.message : "保存失败，请重试。");
     } finally {
       setSaving(false);
     }
@@ -189,8 +192,8 @@ export default function KnowledgeEditor({ initial, id, onClose, onSave }: {
   return (
     <Dialog title={id ? "编辑知识库" : "添加知识库"} className="mr-dialog" close={close}>
       <form id="knowledge-source-form" className="sc-form mr-dialog-body ks-editor-form"
-        onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <fieldset className="ks-editor-fields" disabled={busy}>
+        onSubmit={(event) => { event.preventDefault(); if (!removalWarning) void submit(); }}>
+        <fieldset className="ks-editor-fields" disabled={busy || Boolean(removalWarning)}>
           <label>
             <span className="mr-field-label">知识库名称 <RequiredMark /></span>
             <input required maxLength={80} value={name} onChange={(event) => setName(event.target.value)} />
@@ -245,12 +248,20 @@ export default function KnowledgeEditor({ initial, id, onClose, onSave }: {
         </fieldset>
         {selecting && <div role="status" className="ks-access-result"><LoaderCircle size={15} />正在等待系统选择窗口…</div>}
         {error && <div role="alert" className="sc-warning">{error}</div>}
+        {removalWarning && <div role="alert" className="sc-warning">{removalWarning}</div>}
       </form>
       <footer className="mr-footer">
         <button type="button" disabled={busy} onClick={close}>取消</button>
-        <button type="submit" form="knowledge-source-form" className="ad-primary" disabled={busy}>
-          {saving ? "保存中…" : "保存知识"}
-        </button>
+        {removalWarning ? (
+          <>
+            <button type="button" onClick={() => setRemovalWarning("")}>返回修改</button>
+            <button type="button" className="ad-primary" onClick={() => void submit(true)}>确认移除并保存</button>
+          </>
+        ) : (
+          <button type="submit" form="knowledge-source-form" className="ad-primary" disabled={busy}>
+            {saving ? "保存中…" : "保存知识"}
+          </button>
+        )}
       </footer>
     </Dialog>
   );

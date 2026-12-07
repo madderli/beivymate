@@ -918,7 +918,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-top: 22px;
+  margin-top: var(--card-section-gap);
 }
 .mc-alert strong {
   font-size: 12px;
@@ -930,12 +930,12 @@
   margin-top: 5px;
 }
 .mc-grid h4 {
-  margin: 0 0 16px;
+  margin: 0 0 var(--card-section-gap);
   font-size: 12px;
 }
 .mc-bars {
   display: grid;
-  gap: 16px;
+  gap: var(--card-section-gap);
 }
 .mc-usage {
   display: grid;

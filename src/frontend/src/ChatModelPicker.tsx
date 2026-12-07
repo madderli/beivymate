@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { request } from "./api";
 import { loadModelLibrary, type Catalog } from "./features/skills/model-api";
 export default function ChatModelPicker({
@@ -17,7 +17,7 @@ export default function ChatModelPicker({
   const [doc, setDoc] = useState<Catalog>();
   const [selected, setSelected] = useState("");
   const [saving, setSaving] = useState(false);
-  const [query, setQuery] = useState("");
+  const pickerId = useId();
   useEffect(() => {
     let active = true;
     const load = async () => {
@@ -63,19 +63,10 @@ export default function ChatModelPicker({
   const defaultId = doc?.defaults.chat || doc?.defaults.general;
   const defaultName = doc?.models.find((m) => m.id === defaultId)?.name;
   return (
-    <label className="chat-model-choice">
-      对话模型
-      <details className="chat-model-filter">
-        <summary>筛选</summary>
-        <input
-          aria-label="搜索对话模型"
-          placeholder="搜索模型或厂商"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </details>
+    <div className="chat-model-choice">
+      <label htmlFor={pickerId}>模型</label>
       <select
-        aria-label="对话模型"
+        id={pickerId}
         value={selected}
         disabled={busy || saving || !doc}
         onChange={async (e) => {
@@ -105,19 +96,12 @@ export default function ChatModelPicker({
         }}
       >
         <option value="">
-          跟随默认{defaultName ? `：${defaultName}` : "（未配置）"}
+          默认{defaultName ? `：${defaultName}` : "（未配置）"}
         </option>
         {doc?.services.map((s) => (
           <optgroup key={s.id} label={s.name}>
             {doc.models
-              .filter(
-                (m) =>
-                  m.serviceId === s.id &&
-                  (m.id === selected ||
-                    `${m.name} ${m.identifier} ${s.name}`
-                      .toLowerCase()
-                      .includes(query.toLowerCase())),
-              )
+              .filter((m) => m.serviceId === s.id)
               .map((m) => (
                 <option
                   key={m.id}
@@ -130,16 +114,6 @@ export default function ChatModelPicker({
                   }
                 >
                   {m.name}
-                  {m.capabilities.includes("structured") ? " · 结构化" : ""}
-                  {m.capabilities.includes("images") ? " · 图片声明" : ""}
-                  {m.capabilities.includes("tools") ? " · 工具声明" : ""}
-                  {!s.enabled
-                    ? "（厂商已停用）"
-                    : !m.enabled
-                      ? "（模型已停用）"
-                      : !s.configured
-                        ? "（凭据不可用）"
-                        : ""}
                 </option>
               ))}
           </optgroup>
@@ -150,6 +124,6 @@ export default function ChatModelPicker({
           配置模型
         </button>
       )}
-    </label>
+    </div>
   );
 }

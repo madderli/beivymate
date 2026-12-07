@@ -1,4 +1,4 @@
-import { WorkspaceEditor, type WorkspaceDraft } from "./WorkspaceEditor";
+import { WorkspaceEditor, type WorkspaceDraft, type WorkspaceKnowledge } from "./WorkspaceEditor";
 import { useEffect, useRef, useState } from "react";
 import { api, request } from "./api";
 import { Dialog } from "./components";
@@ -255,6 +255,7 @@ export function WorkspaceForm({
   tasks = [],
   close,
   saved,
+  onKnowledgeWarning,
 }: {
   workspace?: Workspace;
   isDefault?: boolean;
@@ -262,8 +263,9 @@ export function WorkspaceForm({
   tasks?: Task[];
   close: () => void;
   saved: () => Promise<void>;
+  onKnowledgeWarning?: (workspaceId: string, workspaceName: string) => void;
 }) {
-  const [knowledge, setKnowledge] = useState<{ id: string; name: string }[]>([]);
+  const [knowledge, setKnowledge] = useState<WorkspaceKnowledge[]>([]);
   const [knowledgeError, setKnowledgeError] = useState("");
   useEffect(() => {
     const controller = new AbortController();
@@ -303,7 +305,7 @@ export function WorkspaceForm({
       canSetDefault={!workspace?.paused}
       close={close}
       save={async (value) => {
-        await api.saveWorkspace(
+        const result = await api.saveWorkspace(
           {
             shortName: value.id,
             name: value.name,
@@ -317,6 +319,7 @@ export function WorkspaceForm({
         );
         await saved();
         close();
+        if (result.inaccessiblePaths?.length) onKnowledgeWarning?.(result.id, value.name);
       }}
     />
   );
