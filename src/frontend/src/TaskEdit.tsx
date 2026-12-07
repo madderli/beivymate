@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Dialog } from "./components";
 import { request } from "./api";
+import { readTaskScope, TaskScopeFields } from "./TaskScopeFields";
 import type { Task, Workflow } from "./model";
 
 export function TaskEdit({
@@ -28,14 +29,16 @@ export function TaskEdit({
         noValidate
         onSubmit={async (e) => {
           e.preventDefault();
-          const data = Object.fromEntries(new FormData(e.currentTarget));
+          const data = new FormData(e.currentTarget);
+          const scope = readTaskScope(data);
           setBusy(true);
           setError("");
           try {
             await request(`/tasks/${encodeURIComponent(task.id)}`, {
               method: "PATCH",
               body: JSON.stringify({
-                ...data,
+                ...Object.fromEntries(data),
+                ...scope,
                 expectedRevision: task.revision,
               }),
             });
@@ -56,6 +59,7 @@ export function TaskEdit({
             任务名称
             <input name="title" defaultValue={task.title} />
           </label>
+          <TaskScopeFields task={task} />
           <label>
             需求与工作目标
             <textarea name="description" defaultValue={task.description} />

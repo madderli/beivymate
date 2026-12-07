@@ -622,6 +622,13 @@ class PortalService:
         spaces = [body.get('workspace'), *related]
         if len(spaces) != len(set(spaces)) or len(spaces) > 20:
             raise IdentityError('关联工作空间重复或超过 20 个。', 422)
+        related_scopes = body.get('relatedTaskScopes', {})
+        if not isinstance(related_scopes, dict) or any(
+            space not in related or not isinstance(scope, dict) or set(scope) - {'products', 'projects'}
+            for space, scope in related_scopes.items()
+        ):
+            raise IdentityError('关联任务的产品与项目必须对应所选关联工作空间。', 422)
+        fields = {k: v for k, v in body.items() if k not in {'relatedWorkspaces', 'relatedTaskScopes'}}
         flow_ids = {f['id'] for f in self.workflows()}
         if body.get('workflow') not in flow_ids:
             raise IdentityError('请选择有效工作流。', 422)
@@ -642,8 +649,8 @@ class PortalService:
                         raise IdentityError('工作空间已暂停，请恢复后创建任务。', 409)
                     self._read(ws)
                     id = group + ('-M' if index == 0 else f'-R{index:02d}')
-                    fields = {k: v for k, v in body.items() if k != 'relatedWorkspaces'}
-                    value = TaskDraft.model_validate({**fields, 'id': id, 'workspace': space})
+                    scope = {'products': [], 'projects': [], **related_scopes.get(space, {})} if index else {}
+                    value = TaskDraft.model_validate({**fields, **scope, 'id': id, 'workspace': space})
                     if not value.description and not files:
                         raise IdentityError('请填写需求与工作目标，或上传需求附件。', 422)
                     row = {'id': id, 'kind': 'task'}

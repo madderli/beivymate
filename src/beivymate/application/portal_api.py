@@ -71,7 +71,7 @@ def portal_router(service, require):
     @router.post('/tasks', status_code=201)
     async def create_task(request: Request):
         user = require(request, 'task.create')['user']['id']
-        async with request.form(max_files=5, max_fields=20, max_part_size=150000) as form:
+        async with request.form(max_files=5, max_fields=20, max_part_size=3_000_000) as form:
             fields = {}
             files = []
             for key, value in form.multi_items():
@@ -88,6 +88,12 @@ def portal_router(service, require):
                 fields['relatedWorkspaces'] = json.loads(fields.get('relatedWorkspaces', '[]'))
             except (TypeError, ValueError):
                 raise IdentityError('关联工作区格式不正确。', 422) from None
+            for field in ('products', 'projects', 'relatedTaskScopes'):
+                if field in fields:
+                    try:
+                        fields[field] = json.loads(fields[field])
+                    except (TypeError, ValueError):
+                        raise IdentityError('任务产品或项目格式不正确。', 422) from None
             return call(lambda: service.create_task(user, fields, files, request.headers.get('idempotency-key')))
 
     @router.patch('/tasks/{id}')

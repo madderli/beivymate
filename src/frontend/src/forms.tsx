@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, request } from "./api";
 import { Dialog } from "./components";
 import { AttachmentInput } from "./attachments";
+import { readTaskScope, TaskScopeFields } from "./TaskScopeFields";
 import { statusLabels, type Board, type Workspace, type Task } from "./model";
 export function TaskForm({
   board,
@@ -50,6 +51,11 @@ export function TaskForm({
           setError("");
           setBusy(true);
           const data = new FormData(e.currentTarget);
+          const scopes = Object.fromEntries(related.map((id) => [id, readTaskScope(data, `:${id}`)]));
+          const scope = readTaskScope(data);
+          data.set("products", JSON.stringify(scope.products));
+          data.set("projects", JSON.stringify(scope.projects));
+          if (related.length) data.set("relatedTaskScopes", JSON.stringify(scopes));
           data.set("relatedWorkspaces", JSON.stringify(related));
           files.forEach((f) => data.append("attachments", f));
           try {
@@ -106,25 +112,29 @@ export function TaskForm({
               </select>
             </label>
           </div>
+          <TaskScopeFields task={draft} />
           <fieldset>
             <legend>同步创建关联任务</legend>
             {board.workspaces
               .filter((w) => w.id !== workspace)
               .map((w) => (
-                <label className="checkbox-label" key={w.id}>
-                  <input
-                    type="checkbox"
-                    checked={related.includes(w.id)}
-                    onChange={(e) =>
-                      setRelated((old) =>
-                        e.target.checked
-                          ? [...old, w.id]
-                          : old.filter((id) => id !== w.id),
-                      )
-                    }
-                  />
-                  {w.shortName ?? w.id} · {w.name}
-                </label>
+                <div key={w.id}>
+                  <label className="checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={related.includes(w.id)}
+                      onChange={(e) =>
+                        setRelated((old) =>
+                          e.target.checked
+                            ? [...old, w.id]
+                            : old.filter((id) => id !== w.id),
+                        )
+                      }
+                    />
+                    {w.shortName ?? w.id} · {w.name}
+                  </label>
+                  {related.includes(w.id) && <TaskScopeFields suffix={`:${w.id}`} />}
+                </div>
               ))}
           </fieldset>
           <div className="flow-preview">

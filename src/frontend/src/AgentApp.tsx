@@ -88,6 +88,7 @@ export default function AgentApp() {
   const [requestedRun, setRequestedRun] = useState<string>();
   const [period, setPeriod] = useState("all");
   const [metricWs, setMetricWs] = useState("all");
+  const [metricQuery, setMetricQuery] = useState("");
   const generation = useRef(0);
   const flight = useRef<Promise<void> | null>(null);
   const messageKey = useRef<
@@ -327,9 +328,13 @@ export default function AgentApp() {
       ))}
     </div>
   );
+  const metricTerm = metricQuery.trim().toLocaleLowerCase();
   const filtered = board.tasks.filter(
     (t) =>
       (metricWs === "all" || t.workspace === metricWs) &&
+      (!metricTerm || [t.id, t.title, ...(t.products ?? []), ...(t.projects ?? [])].some(
+        (value) => value.toLocaleLowerCase().includes(metricTerm),
+      )) &&
       (period === "all" ||
         (!!t.createdAt &&
           Date.now() - Date.parse(t.createdAt) < Number(period) * 86400000)),
@@ -524,6 +529,8 @@ export default function AgentApp() {
                         <span className="ad-kicker">TASK CONVERSATION</span>
                         <h1>{task.title}</h1>
                         <TaskBadge task={task} />
+                        {!!task.products?.length && <p>产品 · {task.products.join("、")}</p>}
+                        {!!task.projects?.length && <p>项目 · {task.projects.join("、")}</p>}
                       </div>
                       <div className="ad-message user">
                         <AccountAvatar name={userName} />
@@ -830,6 +837,8 @@ export default function AgentApp() {
                   <div className="ad-section-label">
                     任务统计
                     <div className="ad-filters">
+                      <input type="search" aria-label="搜索统计任务" placeholder="搜索任务、产品或项目"
+                        value={metricQuery} onChange={(event) => setMetricQuery(event.target.value)} />
                       <select
                         aria-label="统计时间"
                         value={period}

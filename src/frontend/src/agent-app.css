@@ -160,6 +160,12 @@
   font-weight: 700;
   color: #34745b;
 }
+.production-agent .task-statistics .ad-filters input {
+  padding: 6px 8px;
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 400;
+}
 @media (max-width: 600px) {
   .task-reminder {
     gap: 9px;

@@ -149,6 +149,25 @@ def test_optional_execution_fields_and_strategy_roundtrip(portal):
         assert c.patch('/api/v1/tasks/' + task['id'], json={'environment': '', 'testCasesPath': '', 'expectedRevision': task['revision']}).status_code == 200
 
 
+def test_task_products_and_projects_are_persisted_per_member(portal):
+    client, _, _ = portal
+    related = workspace_id(client, 'CIS')
+    result = create(client, related=['CIS'],
+                    products=json.dumps(['收费', '支付']),
+                    projects=json.dumps(['门诊试点']),
+                    relatedTaskScopes=json.dumps({related: {'products': ['住院'], 'projects': ['二期']}}))
+    assert result.status_code == 201, result.text
+    main, member = client.get('/api/v1/workbench').json()['tasks']
+    assert (main['products'], main['projects']) == (['收费', '支付'], ['门诊试点'])
+    assert (member['products'], member['projects']) == (['住院'], ['二期'])
+    response = client.patch(f"/api/v1/tasks/{member['id']}", json={
+        'expectedRevision': member['revision'], 'products': [], 'projects': ['已调整'],
+    })
+    assert response.status_code == 200, response.text
+    refreshed = client.get('/api/v1/workbench').json()['tasks'][1]
+    assert (refreshed['products'], refreshed['projects']) == ([], ['已调整'])
+
+
 def test_configuration_api_readonly_copy_and_conflict(portal):
     c, _, _ = portal
     entry = c.get('/api/v1/configuration/skills').json()['items'][0]

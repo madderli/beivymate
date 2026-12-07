@@ -60,6 +60,8 @@ export type ConversationOperation = {
   message?: string;
 };
 export type Task = {
+  products?: string[];
+  projects?: string[];
   createdAt?: string;
   outputDirectory?: string;
   configPath?: string;

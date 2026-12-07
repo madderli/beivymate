@@ -213,6 +213,28 @@ test("manually closing a completed task unlocks its workspace", async ({ page })
   await expect(edit).toBeEnabled();
 });
 
+test("task detail and statistics use the task's own products and projects", async ({ page }) => {
+  const board = boardFixture();
+  board.tasks[0].products = ["门诊收费", "移动支付"];
+  board.tasks[0].projects = ["二期试点"];
+  board.tasks[1].products = ["住院收费"];
+  await page.route("**/api/v1/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    return route.fulfill({ json: path.endsWith("/session") ? session : path.endsWith("/workbench") ? board : [] });
+  });
+  await page.goto(`/#task/${board.tasks[0].id}`);
+  await expect(page.getByText("产品 · 门诊收费、移动支付", { exact: true })).toBeVisible();
+  await expect(page.getByText("项目 · 二期试点", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "分析统计", exact: true }).click();
+  const search = page.getByRole("searchbox", { name: "搜索统计任务" });
+  const total = page.locator(".ad-metrics > div").first().locator("strong");
+  await expect(total).toHaveText("2");
+  await search.fill("二期");
+  await expect(total).toHaveText("1");
+  await search.fill("收费");
+  await expect(total).toHaveText("2");
+});
+
 test("unavailable API cannot authenticate or create tasks", async ({
   page,
 }) => {
